@@ -77,14 +77,14 @@ public final class MangaConverter {
 
     public static String deriveDefaultTitle(Path sourcePath) {
         Path fileName = sourcePath.getFileName();
-        if (fileName == null) return "Manga Book";
+        if (fileName == null) return "Mag Book";
         String name = fileName.toString();
         int dot = name.lastIndexOf('.');
         if (dot > 0 && (isSupportedImage(name) || isSupportedArchive(name) || isSupportedPdf(name))) {
             name = name.substring(0, dot);
         }
         name = name.replace('_', ' ').replaceAll("\\s+", " ").trim();
-        return name.isEmpty() ? "Manga Book" : name;
+        return name.isEmpty() ? "Mag Book" : name;
     }
 
     public static MangaBookData convert(Path sourcePath, ConversionOptions options, ProgressListener listener) throws IOException {

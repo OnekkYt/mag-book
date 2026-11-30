@@ -41,14 +41,14 @@ public final class PaperMangaBookItem {
         ItemStack stack = new ItemStack(Material.BOOK, 1);
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
-            meta.displayName(Component.text("Blank Manga Book", NamedTextColor.GOLD)
+            meta.displayName(Component.text("Blank Mag Book", NamedTextColor.GOLD)
                     .decoration(TextDecoration.ITALIC, false));
             meta.lore(List.of(
-                    Component.text("Right-click or press M to bind manga/images", NamedTextColor.GRAY)
+                    Component.text("Right-click or press M to bind PDFs, manga or images", NamedTextColor.GRAY)
                             .decoration(TextDecoration.ITALIC, false),
                     Component.text("Consumed in Survival when binding a book", NamedTextColor.YELLOW)
                             .decoration(TextDecoration.ITALIC, false),
-                    Component.text("Combine with a Manga Book to clone copies", NamedTextColor.DARK_GRAY)
+                    Component.text("Combine with a Mag Book to clone copies", NamedTextColor.DARK_GRAY)
                             .decoration(TextDecoration.ITALIC, false)
             ));
             meta.getPersistentDataContainer().set(keyBlank, PersistentDataType.BYTE, (byte) 1);
@@ -87,11 +87,11 @@ public final class PaperMangaBookItem {
             meta.lore(buildLore(data));
 
             // Clean fallback cover page for vanilla players without the Fabric mod
-            Component cover = Component.text("[MangaBook]\n", NamedTextColor.DARK_BLUE)
+            Component cover = Component.text("[Mag Book]\n", NamedTextColor.DARK_BLUE)
                     .append(Component.text(safeTitle + "\n", NamedTextColor.BLACK))
                     .append(Component.text("by " + safeAuthor + "\n", NamedTextColor.DARK_GRAY))
                     .append(Component.text("Pages: " + data.pageCount() + " (" + (data.rightToLeft() ? "RTL" : "LTR") + ")\n\n", NamedTextColor.DARK_AQUA))
-                    .append(Component.text("Install the MangaBook Fabric mod to read full HD pages right inside Minecraft!\n\n", NamedTextColor.DARK_GRAY))
+                    .append(Component.text("Install the Mag Book Fabric mod to read full HD pages right inside Minecraft!\n\n", NamedTextColor.DARK_GRAY))
                     .append(Component.text("ID: " + data.bookId(), NamedTextColor.GRAY));
             meta.pages(List.of(cover));
 

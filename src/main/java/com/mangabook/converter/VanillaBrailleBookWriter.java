@@ -28,7 +28,8 @@ import java.util.Optional;
  * while vanilla clients read the crisp Braille manga pages directly!
  */
 public final class VanillaBrailleBookWriter {
-    public static final String COVER_HEADER = "[MangaBook]";
+    public static final String COVER_HEADER = "[Mag Book]";
+    public static final String LEGACY_COVER_HEADER = "[MangaBook]";
     public static final String ID_PREFIX = "ID: ";
 
     // Braille cell = 2x4 dots. 17 cols x 13 rows = 34x52 sub-pixels (~233 chars/page, well under 1024 limit)
@@ -88,10 +89,10 @@ public final class VanillaBrailleBookWriter {
     }
 
     private static String buildSafeTitle(String rawTitle, int volumeNum, int totalVolumes) {
-        String clean = (rawTitle == null || rawTitle.isBlank()) ? "Manga Book" : rawTitle.trim();
+        String clean = (rawTitle == null || rawTitle.isBlank()) ? "Mag Book" : rawTitle.trim();
         // Strip control / section characters so strict servers never reject the title
         clean = clean.replaceAll("[\\r\\n\\t§]", "").trim();
-        if (clean.isEmpty()) clean = "Manga Book";
+        if (clean.isEmpty()) clean = "Mag Book";
 
         if (totalVolumes <= 1) {
             return clean.length() > MAX_VANILLA_TITLE_LEN
@@ -117,13 +118,13 @@ public final class VanillaBrailleBookWriter {
         }
         sb.append("Mode: ").append(data.rightToLeft() ? "Manga (RTL)" : "Comic (LTR)").append("\n\n");
         sb.append("Turn page to read.\n");
-        sb.append("Install MangaBook for\nfull HD pages!\n\n");
+        sb.append("Install Mag Book for\nfull HD pages!\n\n");
         sb.append(ID_PREFIX).append(data.bookId());
         return sb.toString();
     }
 
     /**
-     * Extracts the MangaBook bookId from a signed vanilla Written Book if it was created by MangaBook.
+     * Extracts the Mag Book bookId from a signed vanilla Written Book if it was created by Mag Book.
      */
     public static Optional<String> extractBookIdFromWrittenBook(ItemStack stack) {
         if (stack == null || !stack.is(Items.WRITTEN_BOOK)) {
@@ -135,7 +136,7 @@ public final class VanillaBrailleBookWriter {
         }
         Filterable<Component> firstPage = content.pages().get(0);
         String text = firstPage.raw().getString();
-        if (text == null || !text.contains(COVER_HEADER)) {
+        if (text == null || (!text.contains(COVER_HEADER) && !text.contains(LEGACY_COVER_HEADER))) {
             return Optional.empty();
         }
         int idx = text.indexOf(ID_PREFIX);

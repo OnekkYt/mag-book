@@ -80,8 +80,8 @@ public final class ModNetworking {
                 if (!player.isCreative()) {
                     if (!consumeItemFromPlayer(player, ModItems.BLANK_MANGA_BOOK)) {
                         player.sendSystemMessage(
-                                Component.literal("[MangaBook] ").withStyle(ChatFormatting.GOLD)
-                                        .append(Component.literal("You need a Blank Manga Book in your inventory! Craft one with Book + Ink Sac + Paper.")
+                                Component.literal("[Mag Book] ").withStyle(ChatFormatting.GOLD)
+                                        .append(Component.literal("You need a Blank Mag Book in your inventory! Craft one with Book + Ink Sac + Paper.")
                                                 .withStyle(ChatFormatting.RED))
                         );
                         return;
@@ -124,8 +124,8 @@ public final class ModNetworking {
                             || consumeItemFromPlayer(player, Items.WRITABLE_BOOK);
                     if (!consumed) {
                         player.sendSystemMessage(
-                                Component.literal("[MangaBook] ").withStyle(ChatFormatting.GOLD)
-                                        .append(Component.literal("You need a Blank Manga Book or Book and Quill for each vanilla book volume!")
+                                Component.literal("[Mag Book] ").withStyle(ChatFormatting.GOLD)
+                                        .append(Component.literal("You need a Blank Mag Book or Book and Quill for each vanilla book volume!")
                                                 .withStyle(ChatFormatting.RED))
                         );
                         return;

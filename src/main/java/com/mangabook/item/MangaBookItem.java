@@ -72,7 +72,7 @@ public class MangaBookItem extends Item {
             }
             tooltipAdder.accept(Component.literal("Right-click to read").withStyle(ChatFormatting.DARK_GRAY));
         } else {
-            tooltipAdder.accept(Component.literal("Unbound Manga Book — Right-click to import")
+            tooltipAdder.accept(Component.literal("Unbound Mag Book — Right-click to import")
                     .withStyle(ChatFormatting.GRAY));
         }
     }

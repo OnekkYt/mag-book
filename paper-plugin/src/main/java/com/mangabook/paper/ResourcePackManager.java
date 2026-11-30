@@ -275,7 +275,7 @@ public final class ResourcePackManager {
         lastPushedHash.put(player.getUniqueId(), hash);
 
         String url = getPackUrl();
-        String prompt = "Enable MangaBook HD Pack to view crisp full-color manga pages in vanilla books!";
+        String prompt = "Enable Mag Book HD Pack to view crisp full-color pages in vanilla books!";
         player.addResourcePack(PACK_UUID, url, sha1, prompt, false);
     }
 
@@ -315,7 +315,7 @@ public final class ResourcePackManager {
                 String packMcmeta = """
                         {
                           "pack": {
-                            "description": "MangaBook High-Res Vanilla Book Pages",
+                            "description": "Mag Book High-Res Vanilla Book Pages",
                             "min_format": 88,
                             "max_format": 88
                           }

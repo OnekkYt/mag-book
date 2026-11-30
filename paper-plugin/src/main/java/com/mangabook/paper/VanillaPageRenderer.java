@@ -125,7 +125,7 @@ public final class VanillaPageRenderer {
             boolean playerHasPack
     ) {
         TextComponent.Builder b = Component.text();
-        b.append(Component.text("[MangaBook]\n", NamedTextColor.DARK_BLUE, TextDecoration.BOLD));
+        b.append(Component.text("[Mag Book]\n", NamedTextColor.DARK_BLUE, TextDecoration.BOLD));
         b.append(Component.text(data.title() + "\n", NamedTextColor.BLACK));
         if (data.author() != null && !data.author().isBlank()) {
             b.append(Component.text("by " + data.author() + "\n", NamedTextColor.DARK_GRAY));

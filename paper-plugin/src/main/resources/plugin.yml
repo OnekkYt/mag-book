@@ -1,10 +1,10 @@
-name: MangaBookPaper
+name: MagBookPaper
 version: '${version}'
 main: com.mangabook.paper.MangaBookPaperPlugin
 api-version: '26.2'
-description: Companion Paper plugin for MangaBook — full HD Fabric reader + automatic dynamic Bitmap-Font Resource Pack so vanilla players see real crisp images in books!
+description: Companion Paper plugin for Mag Book — full HD Fabric reader + automatic dynamic Bitmap-Font Resource Pack so vanilla players see real crisp images in books!
 authors:
-  - MangaBook
+  - Mag Book
 commands:
   mangabookserver:
     description: Check MangaBookPaper status or get a Blank Manga Book

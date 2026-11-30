@@ -38,7 +38,7 @@ public class BlankMangaBookItem extends Item {
                 .withStyle(ChatFormatting.GRAY));
         tooltipAdder.accept(Component.literal("Consumed when binding a book in Survival")
                 .withStyle(ChatFormatting.YELLOW));
-        tooltipAdder.accept(Component.literal("Combine with a Manga Book to clone copies")
+        tooltipAdder.accept(Component.literal("Combine with a Mag Book to clone copies")
                 .withStyle(ChatFormatting.DARK_GRAY));
     }
 }

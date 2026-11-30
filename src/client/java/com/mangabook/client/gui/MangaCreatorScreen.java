@@ -62,7 +62,7 @@ public class MangaCreatorScreen extends Screen {
     private int libraryOffset = 0;
 
     public MangaCreatorScreen(Tab initialTab) {
-        super(Component.literal("MangaBook Creator & Library"));
+        super(Component.literal("Mag Book Creator & Library"));
         this.activeTab = initialTab;
         this.authorValue = ClientBookActions.getPlayerName();
     }
@@ -513,7 +513,7 @@ public class MangaCreatorScreen extends Screen {
         graphics.fill(panelX, panelY, panelX + PANEL_WIDTH, panelY + PANEL_HEIGHT, 0xF0171B26);
 
         graphics.fill(panelX, panelY, panelX + PANEL_WIDTH, panelY + 21, 0xFF232B3D);
-        graphics.centeredText(this.font, "MangaBook — Auto Manga & Image to Book Converter",
+        graphics.centeredText(this.font, "Mag Book — Auto PDF, Manga & Image to Book Converter",
                 panelX + PANEL_WIDTH / 2, panelY + 6, 0xFFF5E6C8);
 
         renderMaterialBanner(graphics, panelX + 10, panelY + 49, PANEL_WIDTH - 20);

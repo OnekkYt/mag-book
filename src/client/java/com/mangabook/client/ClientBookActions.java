@@ -122,8 +122,11 @@ public final class ClientBookActions {
                 total += stack.getCount();
             } else if (stack.is(Items.BOOK)) {
                 Component customName = stack.get(DataComponents.CUSTOM_NAME);
-                if (customName != null && customName.getString().toLowerCase().contains("blank manga book")) {
-                    total += stack.getCount();
+                if (customName != null) {
+                    String lower = customName.getString().toLowerCase();
+                    if (lower.contains("blank mag book") || lower.contains("blank manga book")) {
+                        total += stack.getCount();
+                    }
                 }
             }
         }
@@ -633,7 +636,7 @@ public final class ClientBookActions {
         mc.execute(() -> {
             if (mc.player != null) {
                 mc.player.sendSystemMessage(
-                        Component.literal("[MangaBook] ").withStyle(ChatFormatting.GOLD)
+                        Component.literal("[Mag Book] ").withStyle(ChatFormatting.GOLD)
                                 .append(Component.literal(message).withStyle(color))
                 );
             }

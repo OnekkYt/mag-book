@@ -1,4 +1,4 @@
-name: Build & Release (Fabric + Paper)
+name: Build & Release Mag Book (Fabric + Paper)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.0.1)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.1'
 
 permissions:
   contents: write
@@ -34,20 +34,18 @@ jobs:
           chmod +x ./gradlew
           chmod +x ./paper-plugin/gradlew
 
-      - name: Build Fabric 26.2 Mod
+      - name: Build Mag Book Fabric 26.2 Mod
         run: ./gradlew build --no-daemon
 
-      - name: Build Paper 26.2 Plugin
+      - name: Build Mag Book Paper 26.2 Plugin
         working-directory: paper-plugin
         run: ./gradlew build --no-daemon
 
       - name: Collect release artifacts
         run: |
           mkdir -p release-artifacts
-          # Copy main Fabric mod JAR (exclude -sources.jar)
-          find build/libs -maxdepth 1 -name 'mangabook-*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
-          # Copy Paper companion plugin JAR
-          find paper-plugin/build/libs -maxdepth 1 -name 'mangabook-paper-*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
+          find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
+          find paper-plugin/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
           ls -lh release-artifacts/
 
       - name: Determine release tag
@@ -63,14 +61,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: MangaBook ${{ steps.tag.outputs.name }} (MC 26.2 — Fabric & Paper)
+          name: Mag Book ${{ steps.tag.outputs.name }} (MC 26.2 — Fabric & Paper)
           generate_release_notes: true
           body: |
-            ## MangaBook ${{ steps.tag.outputs.name }} — Minecraft 26.2
+            ## Mag Book ${{ steps.tag.outputs.name }} — Minecraft 26.2
 
             ### Downloads
-            - **`mangabook-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)
-            - **`mangabook-paper-*.jar`** — **Paper 26.2 Companion Plugin** (optional server plugin adding HD syncing, Survival Blank Manga Book crafting/cloning, and Dynamic Bitmap-Font Resource Pack for vanilla players)
+            - **`mag-book-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)
+            - **`mag-book-paper-*.jar`** — **Paper 26.2 Companion Plugin** (optional server plugin adding HD syncing, Survival Blank Mag Book crafting/cloning, and Dynamic Bitmap-Font Resource Pack for vanilla players)
 
             ### Supported Inputs
             `.pdf`, `.cbz`, `.zip`, folders of images, and single images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`).

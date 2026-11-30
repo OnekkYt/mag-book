@@ -25,6 +25,7 @@ public final class MangaBookCommands {
 
     public static void register() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            registerRoot(dispatcher, "magbook");
             registerRoot(dispatcher, "mangabook");
             registerRoot(dispatcher, "mb");
         });

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "mangabook",
   "version": "${version}",
-  "name": "MangaBook",
-  "description": "Automatically converts manga archives (.cbz/.zip) and image folders into readable Minecraft books with HD page rendering, Paper server support, and vanilla fallback.",
+  "name": "Mag Book",
+  "description": "Automatically converts PDFs, manga archives (.cbz/.zip), and image folders into readable Minecraft books with HD page rendering, Paper server support, and vanilla fallback.",
   "authors": [
-    "MangaBook"
+    "Mag Book"
   ],
   "license": "MIT",
   "icon": "assets/mangabook/icon.png",

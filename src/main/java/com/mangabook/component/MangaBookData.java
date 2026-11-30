@@ -15,7 +15,7 @@ public record MangaBookData(
         boolean twoPageSpread,
         int currentPage
 ) {
-    public static final MangaBookData EMPTY = new MangaBookData("", "Empty Manga Book", "", 0, true, true, 0);
+    public static final MangaBookData EMPTY = new MangaBookData("", "Empty Mag Book", "", 0, true, true, 0);
 
     public static final Codec<MangaBookData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.STRING.fieldOf("book_id").forGetter(MangaBookData::bookId),
