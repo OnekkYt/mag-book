@@ -1,0 +1,19 @@
+name: MangaBookPaper
+version: '${version}'
+main: com.mangabook.paper.MangaBookPaperPlugin
+api-version: '26.2'
+description: Companion Paper plugin for MangaBook — full HD Fabric reader + automatic dynamic Bitmap-Font Resource Pack so vanilla players see real crisp images in books!
+authors:
+  - MangaBook
+commands:
+  mangabookserver:
+    description: Check MangaBookPaper status or get a Blank Manga Book
+    usage: /mangabookserver [info|blank]
+    aliases: [mbserver]
+  mangabookview:
+    description: View a page slice of a MangaBook in vanilla book UI
+    usage: /mangabookview <bookId> [startPage]
+  mangabookpack:
+    description: Load or refresh the MangaBook HD Vanilla Resource Pack
+    usage: /mangabookpack
+    aliases: [mbpack]

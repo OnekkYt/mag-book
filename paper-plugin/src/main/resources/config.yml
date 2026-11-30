@@ -1,0 +1,22 @@
+# MangaBookPaper Configuration
+resource-pack:
+  # Enables real crisp images inside vanilla Minecraft books (NO client mod required!)
+  # Works via Minecraft's built-in bitmap font resource pack system.
+  enabled: true
+
+  # Hostname or public IP that players use to download the resource pack.
+  # For local testing leave as "127.0.0.1". For a public/friends server set to your server's IP or domain!
+  public-host: "127.0.0.1"
+
+  # Local interface to bind the embedded HTTP server on ("0.0.0.0" listens on all interfaces).
+  bind-host: "0.0.0.0"
+
+  # Port for the embedded resource pack HTTP server (open this TCP port on your router/firewall for remote friends).
+  port: 8099
+
+  # Automatically send/update the resource pack when players join or when new manga pages finish uploading.
+  auto-push: true
+
+  # If true, only auto-push the resource pack to vanilla players without the Fabric mod.
+  # Modded players already read in full HD and can run /mangabookpack anytime to preview vanilla view.
+  vanilla-only: true

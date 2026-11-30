@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "mangabook",
+  "version": "${version}",
+  "name": "MangaBook",
+  "description": "Automatically converts manga archives (.cbz/.zip) and image folders into readable Minecraft books with HD page rendering, Paper server support, and vanilla fallback.",
+  "authors": [
+    "MangaBook"
+  ],
+  "license": "MIT",
+  "icon": "assets/mangabook/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.mangabook.MangaBookMod"
+    ],
+    "client": [
+      "com.mangabook.client.MangaBookClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "mangabook.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

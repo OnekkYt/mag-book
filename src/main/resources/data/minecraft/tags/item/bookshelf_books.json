@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "mangabook:manga_book",
+    "mangabook:blank_manga_book"
+  ]
+}

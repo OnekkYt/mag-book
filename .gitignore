@@ -1,0 +1,38 @@
+# Gradle & build outputs
+.gradle/
+build/
+out/
+run/
+**/build/
+**/.gradle/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Secrets & keys (NEVER commit)
+*.key
+*.pem
+*.ppk
+ssh.txt
+.env
+.env.*
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Large media/books
+*.pdf
+*.cbz
+*.cbr
+cloud-backend/data/
