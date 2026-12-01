@@ -63,16 +63,26 @@ public class MangaBookItem extends Item {
             if (data.author() != null && !data.author().isBlank()) {
                 tooltipAdder.accept(Component.literal("by " + data.author()).withStyle(ChatFormatting.GRAY));
             }
-            String dirLabel = data.rightToLeft() ? "Manga (RTL)" : "Comic (LTR)";
-            tooltipAdder.accept(Component.literal(data.pageCount() + " pages • " + dirLabel)
-                    .withStyle(ChatFormatting.AQUA));
-            if (data.currentPage() > 0) {
-                tooltipAdder.accept(Component.literal("Bookmark: Page " + (data.currentPage() + 1) + " / " + data.pageCount())
-                        .withStyle(ChatFormatting.YELLOW));
+            if (data.isVideo()) {
+                tooltipAdder.accept(Component.literal("MP4 Media Book (v2)").withStyle(ChatFormatting.LIGHT_PURPLE));
+                tooltipAdder.accept(Component.literal("Right-click to play video").withStyle(ChatFormatting.DARK_GRAY));
+            } else if (data.isCode()) {
+                String lang = data.codeLanguage() == null || data.codeLanguage().isBlank()
+                        ? "CODE" : data.codeLanguage().toUpperCase();
+                tooltipAdder.accept(Component.literal("Code Book (" + lang + ") • v2").withStyle(ChatFormatting.GREEN));
+                tooltipAdder.accept(Component.literal("Right-click to read / copy code").withStyle(ChatFormatting.DARK_GRAY));
+            } else {
+                String dirLabel = data.rightToLeft() ? "Manga (RTL)" : "Comic (LTR)";
+                tooltipAdder.accept(Component.literal(data.pageCount() + " pages • " + dirLabel + " • v2")
+                        .withStyle(ChatFormatting.AQUA));
+                if (data.currentPage() > 0) {
+                    tooltipAdder.accept(Component.literal("Bookmark: Page " + (data.currentPage() + 1) + " / " + data.pageCount())
+                            .withStyle(ChatFormatting.YELLOW));
+                }
+                tooltipAdder.accept(Component.literal("Right-click to read").withStyle(ChatFormatting.DARK_GRAY));
             }
-            tooltipAdder.accept(Component.literal("Right-click to read").withStyle(ChatFormatting.DARK_GRAY));
         } else {
-            tooltipAdder.accept(Component.literal("Unbound Mag Book — Right-click to import")
+            tooltipAdder.accept(Component.literal("Unbound Mag Book v2 — Right-click to open creator")
                     .withStyle(ChatFormatting.GRAY));
         }
     }

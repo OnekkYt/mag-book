@@ -2,8 +2,10 @@ package com.mangabook.client;
 
 import com.mangabook.MangaBookMod;
 import com.mangabook.client.command.MangaBookCommands;
+import com.mangabook.client.gui.CodeBookReaderScreen;
 import com.mangabook.client.gui.MangaBookReaderScreen;
 import com.mangabook.client.gui.MangaCreatorScreen;
+import com.mangabook.client.gui.MediaBookPlayerScreen;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.item.ClientScreenHooks;
 import com.mangabook.network.ModNetworking;
@@ -16,7 +18,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 public class MangaBookClient implements ClientModInitializer {
@@ -26,16 +30,25 @@ public class MangaBookClient implements ClientModInitializer {
 
     private static KeyMapping openCreatorKey;
 
+    public static Screen createReaderScreen(MangaBookData data, ItemStack vanillaBookStack) {
+        if (data == null || !data.isValid()) {
+            return new MangaCreatorScreen(MangaCreatorScreen.Tab.CREATE);
+        }
+        if (data.isVideo()) {
+            return new MediaBookPlayerScreen(data, vanillaBookStack);
+        }
+        if (data.isCode()) {
+            return new CodeBookReaderScreen(data, vanillaBookStack);
+        }
+        return new MangaBookReaderScreen(data, vanillaBookStack);
+    }
+
     @Override
     public void onInitializeClient() {
         ClientScreenHooks.register(
                 stack -> {
                     MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
-                    if (data != null && data.isValid()) {
-                        Minecraft.getInstance().gui.setScreen(new MangaBookReaderScreen(data));
-                    } else {
-                        Minecraft.getInstance().gui.setScreen(new MangaCreatorScreen(MangaCreatorScreen.Tab.CREATE));
-                    }
+                    Minecraft.getInstance().gui.setScreen(createReaderScreen(data, ItemStack.EMPTY));
                 },
                 () -> Minecraft.getInstance().gui.setScreen(new MangaCreatorScreen(MangaCreatorScreen.Tab.CREATE))
         );
@@ -47,11 +60,7 @@ public class MangaBookClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(ModNetworking.OpenBookPayload.TYPE, (payload, context) -> {
             MangaBookData data = payload.data();
             context.client().execute(() -> {
-                if (data != null && data.isValid()) {
-                    context.client().gui.setScreen(new MangaBookReaderScreen(data));
-                } else {
-                    context.client().gui.setScreen(new MangaCreatorScreen(MangaCreatorScreen.Tab.CREATE));
-                }
+                context.client().gui.setScreen(createReaderScreen(data, ItemStack.EMPTY));
             });
         });
 
@@ -65,7 +74,12 @@ public class MangaBookClient implements ClientModInitializer {
             );
         });
 
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            CloudBackendClient.refreshVipInfoAsync();
+        });
+
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientBookActions.cancelCurrentOperation();
             ClientBookActions.resetServerMode();
             PageTextureCache.clearAll();
         });

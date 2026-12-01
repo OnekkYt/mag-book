@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -55,6 +56,12 @@ public final class MangaConverter {
         void onProgress(int completed, int total, String status);
     }
 
+    public static final class CancelledException extends IOException {
+        public CancelledException() {
+            super("Operation cancelled");
+        }
+    }
+
     public static boolean isSupportedImage(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
         for (String ext : IMAGE_EXTENSIONS) {
@@ -75,12 +82,17 @@ public final class MangaConverter {
         return fileName.toLowerCase(Locale.ROOT).endsWith(".pdf");
     }
 
+    public static boolean isSupportedVideo(String fileName) {
+        return fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".mp4");
+    }
+
     public static String deriveDefaultTitle(Path sourcePath) {
         Path fileName = sourcePath.getFileName();
         if (fileName == null) return "Mag Book";
         String name = fileName.toString();
         int dot = name.lastIndexOf('.');
-        if (dot > 0 && (isSupportedImage(name) || isSupportedArchive(name) || isSupportedPdf(name))) {
+        if (dot > 0 && (isSupportedImage(name) || isSupportedArchive(name) || isSupportedPdf(name)
+                || isSupportedVideo(name) || CodeSyntaxHighlighter.isSupportedCodeFile(name))) {
             name = name.substring(0, dot);
         }
         name = name.replace('_', ' ').replaceAll("\\s+", " ").trim();
@@ -88,17 +100,29 @@ public final class MangaConverter {
     }
 
     public static MangaBookData convert(Path sourcePath, ConversionOptions options, ProgressListener listener) throws IOException {
+        return convert(sourcePath, options, listener, null);
+    }
+
+    public static MangaBookData convert(
+            Path sourcePath,
+            ConversionOptions options,
+            ProgressListener listener,
+            AtomicBoolean cancelFlag
+    ) throws IOException {
         if (sourcePath == null || !Files.exists(sourcePath)) {
             throw new IOException("Path does not exist: " + sourcePath);
         }
+        if (cancelFlag != null && cancelFlag.get()) {
+            throw new CancelledException();
+        }
 
         if (Files.isRegularFile(sourcePath) && isSupportedPdf(sourcePath.getFileName().toString())) {
-            return convertPdf(sourcePath, options, listener);
+            return convertPdf(sourcePath, options, listener, cancelFlag);
         }
 
         List<ImageSource> sources = collectImageSources(sourcePath);
         if (sources.isEmpty()) {
-            throw new IOException("No supported images (PNG, JPG, GIF, BMP, PDF) found in: " + sourcePath.getFileName());
+            throw new IOException("No supported images (PNG, JPG, GIF, BMP, PDF, MP4) found in: " + sourcePath.getFileName());
         }
 
         String title = (options.title() == null || options.title().isBlank())
@@ -116,19 +140,27 @@ public final class MangaConverter {
         int totalInputs = sources.size();
         int outputPageIndex = 0;
 
-        for (int i = 0; i < totalInputs; i++) {
-            ImageSource src = sources.get(i);
-            if (listener != null) {
-                listener.onProgress(i, totalInputs, "Processing " + src.displayName() + " (" + (i + 1) + "/" + totalInputs + ")");
-            }
+        try {
+            for (int i = 0; i < totalInputs; i++) {
+                if (cancelFlag != null && cancelFlag.get()) {
+                    throw new CancelledException();
+                }
+                ImageSource src = sources.get(i);
+                if (listener != null) {
+                    listener.onProgress(i, totalInputs, "Processing " + src.displayName() + " (" + (i + 1) + "/" + totalInputs + ")");
+                }
 
-            BufferedImage loaded = src.load();
-            if (loaded == null) {
-                MangaBookMod.LOGGER.warn("Skipping unreadable image: {}", src.displayName());
-                continue;
-            }
+                BufferedImage loaded = src.load();
+                if (loaded == null) {
+                    MangaBookMod.LOGGER.warn("Skipping unreadable image: {}", src.displayName());
+                    continue;
+                }
 
-            outputPageIndex = writeProcessedPages(loaded, options, bookId, outputPageIndex);
+                outputPageIndex = writeProcessedPages(loaded, options, bookId, outputPageIndex);
+            }
+        } catch (IOException e) {
+            BookStorage.deleteBook(bookId);
+            throw e;
         }
 
         if (outputPageIndex == 0) {
@@ -136,7 +168,7 @@ public final class MangaConverter {
             throw new IOException("Failed to decode any images from: " + sourcePath.getFileName());
         }
 
-        MangaBookData data = new MangaBookData(
+        MangaBookData data = MangaBookData.pages(
                 bookId,
                 title,
                 author,
@@ -157,7 +189,12 @@ public final class MangaConverter {
      * Streams a PDF file one page at a time via Apache PDFBox 3.x so even 300+ page manga PDFs
      * convert crisply with low RAM usage.
      */
-    private static MangaBookData convertPdf(Path pdfPath, ConversionOptions options, ProgressListener listener) throws IOException {
+    private static MangaBookData convertPdf(
+            Path pdfPath,
+            ConversionOptions options,
+            ProgressListener listener,
+            AtomicBoolean cancelFlag
+    ) throws IOException {
         String title = (options.title() == null || options.title().isBlank())
                 ? deriveDefaultTitle(pdfPath)
                 : options.title().trim();
@@ -184,6 +221,9 @@ public final class MangaConverter {
             float targetH = Math.max(256, Math.min(2048, options.maxPageHeight()));
 
             for (int i = 0; i < totalPdfPages; i++) {
+                if (cancelFlag != null && cancelFlag.get()) {
+                    throw new CancelledException();
+                }
                 if (listener != null) {
                     listener.onProgress(i, totalPdfPages, "Rendering PDF page " + (i + 1) + "/" + totalPdfPages);
                 }
@@ -208,7 +248,7 @@ public final class MangaConverter {
             throw new IOException("Failed to render any pages from PDF: " + pdfPath.getFileName());
         }
 
-        MangaBookData data = new MangaBookData(
+        MangaBookData data = MangaBookData.pages(
                 bookId,
                 title,
                 author,
@@ -251,7 +291,8 @@ public final class MangaConverter {
             stream.forEach(p -> {
                 String name = p.getFileName().toString();
                 if (name.startsWith(".")) return;
-                if (Files.isDirectory(p) || isSupportedPdf(name) || isSupportedArchive(name) || isSupportedImage(name)) {
+                if (Files.isDirectory(p) || isSupportedPdf(name) || isSupportedArchive(name)
+                        || isSupportedImage(name) || isSupportedVideo(name)) {
                     items.add(p);
                 }
             });

@@ -27,16 +27,19 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class ModNetworking {
     public static final int MAX_PAGE_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_CODE_BYTES = 512 * 1024;
     public static final int SERVER_MODE_FABRIC = 1;
     public static final int SERVER_MODE_PAPER = 2;
 
     private static final PageChunkAssembler SERVER_ASSEMBLER = new PageChunkAssembler();
+    private static final PageChunkAssembler SERVER_CODE_ASSEMBLER = new PageChunkAssembler();
 
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "MangaBook-ServerIO");
@@ -48,10 +51,11 @@ public final class ModNetworking {
     }
 
     public static void register() {
-        // Shared cross-platform channels (identical wire format for Fabric AND Paper plugins, all <= 28 KB!)
+        // Shared cross-platform v2 channels (identical wire format for Fabric AND Paper plugins, all <= 28 KB!)
         PayloadTypeRegistry.serverboundPlay().register(GiveMangaBookPayload.TYPE, GiveMangaBookPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UpdateBookPagePayload.TYPE, UpdateBookPagePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UploadPageChunkPayload.TYPE, UploadPageChunkPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UploadCodeChunkPayload.TYPE, UploadCodeChunkPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RequestPageImagePayload.TYPE, RequestPageImagePayload.STREAM_CODEC);
 
         PayloadTypeRegistry.clientboundPlay().register(ServerHelloPayload.TYPE, ServerHelloPayload.STREAM_CODEC);
@@ -192,6 +196,28 @@ public final class ModNetworking {
             }
         });
 
+        ServerPlayNetworking.registerGlobalReceiver(UploadCodeChunkPayload.TYPE, (payload, context) -> {
+            if (payload.data() == null || payload.data().length == 0
+                    || payload.data().length > PageChunkAssembler.CHUNK_SIZE + 1024) {
+                return;
+            }
+            String safeId = BookStorage.sanitizeBookId(payload.bookId());
+            String key = "code:" + safeId;
+            byte[] complete = SERVER_CODE_ASSEMBLER.acceptChunk(key, payload.chunkIndex(), payload.totalChunks(), payload.data());
+            if (complete != null && complete.length <= MAX_CODE_BYTES) {
+                String codeText = new String(complete, StandardCharsets.UTF_8);
+                String lang = payload.language() == null ? "php" : payload.language();
+                String author = context.player().getName().getString();
+                IO_EXECUTOR.submit(() -> {
+                    try {
+                        BookStorage.saveCode(safeId, safeId, author, lang, codeText);
+                    } catch (IOException e) {
+                        MangaBookMod.LOGGER.warn("Failed saving uploaded code for {}", safeId, e);
+                    }
+                });
+            }
+        });
+
         ServerPlayNetworking.registerGlobalReceiver(RequestPageImagePayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
             String safeId = BookStorage.sanitizeBookId(payload.bookId());
@@ -246,7 +272,7 @@ public final class ModNetworking {
 
     public record ServerHelloPayload(int serverMode) implements CustomPacketPayload {
         public static final Type<ServerHelloPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "server_hello"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "server_hello_v2"));
 
         public static final StreamCodec<ByteBuf, ServerHelloPayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -268,7 +294,7 @@ public final class ModNetworking {
 
     public record OpenBookPayload(MangaBookData data) implements CustomPacketPayload {
         public static final Type<OpenBookPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "open_book"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "open_book_v2"));
 
         public static final StreamCodec<ByteBuf, OpenBookPayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -290,7 +316,7 @@ public final class ModNetworking {
 
     public record GiveMangaBookPayload(MangaBookData data, boolean consumeBlankBook) implements CustomPacketPayload {
         public static final Type<GiveMangaBookPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "give_manga_book"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "give_manga_book_v2"));
 
         public static final StreamCodec<ByteBuf, GiveMangaBookPayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -315,7 +341,7 @@ public final class ModNetworking {
 
     public record GiveVanillaBookPayload(ItemStack bookStack) implements CustomPacketPayload {
         public static final Type<GiveVanillaBookPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "give_vanilla_book"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "give_vanilla_book_v2"));
 
         public static final StreamCodec<RegistryFriendlyByteBuf, GiveVanillaBookPayload> STREAM_CODEC =
                 StreamCodec.composite(
@@ -337,7 +363,7 @@ public final class ModNetworking {
             boolean twoPageSpread
     ) implements CustomPacketPayload {
         public static final Type<UpdateBookPagePayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "update_book_page"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "update_book_page_v2"));
 
         public static final StreamCodec<ByteBuf, UpdateBookPagePayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -372,7 +398,7 @@ public final class ModNetworking {
             byte[] data
     ) implements CustomPacketPayload {
         public static final Type<UploadPageChunkPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "upload_page_chunk"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "upload_page_chunk_v2"));
 
         public static final StreamCodec<ByteBuf, UploadPageChunkPayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -401,9 +427,46 @@ public final class ModNetworking {
         }
     }
 
+    public record UploadCodeChunkPayload(
+            String bookId,
+            String language,
+            int chunkIndex,
+            int totalChunks,
+            byte[] data
+    ) implements CustomPacketPayload {
+        public static final Type<UploadCodeChunkPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "upload_code_chunk_v2"));
+
+        public static final StreamCodec<ByteBuf, UploadCodeChunkPayload> STREAM_CODEC = new StreamCodec<>() {
+            @Override
+            public UploadCodeChunkPayload decode(ByteBuf buf) {
+                String id = ByteBufCodecs.STRING_UTF8.decode(buf);
+                String lang = ByteBufCodecs.STRING_UTF8.decode(buf);
+                int chunkIdx = ByteBufCodecs.VAR_INT.decode(buf);
+                int total = ByteBufCodecs.VAR_INT.decode(buf);
+                byte[] bytes = ByteBufCodecs.BYTE_ARRAY.decode(buf);
+                return new UploadCodeChunkPayload(id, lang, chunkIdx, total, bytes);
+            }
+
+            @Override
+            public void encode(ByteBuf buf, UploadCodeChunkPayload value) {
+                ByteBufCodecs.STRING_UTF8.encode(buf, value.bookId());
+                ByteBufCodecs.STRING_UTF8.encode(buf, value.language() == null ? "php" : value.language());
+                ByteBufCodecs.VAR_INT.encode(buf, value.chunkIndex());
+                ByteBufCodecs.VAR_INT.encode(buf, value.totalChunks());
+                ByteBufCodecs.BYTE_ARRAY.encode(buf, value.data());
+            }
+        };
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public record RequestPageImagePayload(String bookId, int pageIndex) implements CustomPacketPayload {
         public static final Type<RequestPageImagePayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "request_page"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "request_page_v2"));
 
         public static final StreamCodec<ByteBuf, RequestPageImagePayload> STREAM_CODEC = new StreamCodec<>() {
             @Override
@@ -434,7 +497,7 @@ public final class ModNetworking {
             byte[] data
     ) implements CustomPacketPayload {
         public static final Type<SendPageChunkPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "send_page_chunk"));
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "send_page_chunk_v2"));
 
         public static final StreamCodec<ByteBuf, SendPageChunkPayload> STREAM_CODEC = new StreamCodec<>() {
             @Override

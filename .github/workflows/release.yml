@@ -66,11 +66,19 @@ jobs:
           body: |
             ## Mag Book ${{ steps.tag.outputs.name }} — Minecraft 26.2
 
+            > **Breaking Change (v2 Format):** Mag Book v2 books (`[Mag Book v2]`) are intentionally incompatible with legacy v1 books.
+
             ### Downloads
             - **`mag-book-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)
-            - **`mag-book-paper-*.jar`** — **Paper 26.2 Companion Plugin** (optional server plugin adding HD syncing, Survival Blank Mag Book crafting/cloning, and Dynamic Bitmap-Font Resource Pack for vanilla players)
+            - **`mag-book-paper-*.jar`** — **Paper 26.2 Companion Plugin** (adds HD syncing, Survival Blank Mag Book crafting/cloning, `/magbookvip` VIP management, syntax-colored vanilla Code Books, and Dynamic Bitmap-Font Resource Pack)
+
+            ### What's New in v2
+            - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 250 MB for VIP players, manageable via `/magbookvip` on Paper or `magbook-vip` on the Cloud VPS)
+            - **In-Game Code Editor (PHP & more):** Write, paste, or drag-and-drop PHP, Java, Python, JS, HTML, CSS, SQL, JSON, C++, or Text — modded players get a dark syntax-highlighted IDE reader with Copy/Edit, while **unmodded vanilla players can still read every line of code** inside the book
+            - **Multi-Book Anti-Spam Fix & Cancel Button:** Increased signing cooldown to 2.6s to eliminate `"Book edited too quickly!"` errors on multi-volume books, plus a dedicated **Cancel** button to abort conversions, uploads, or signing anytime
+            - **In-Book Download Link:** Books point players directly to `https://github.com/OnekkYt/mag-book`
 
             ### Supported Inputs
-            `.pdf`, `.cbz`, `.zip`, folders of images, and single images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`).
+            `.mp4`, `.pdf`, `.cbz`, `.zip`, folders of images, single images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`), and code files (`.php`, `.java`, `.py`, `.js`, `.html`, `.css`, `.sql`, `.json`, `.cpp`, `.txt`).
           files: |
             release-artifacts/*.jar

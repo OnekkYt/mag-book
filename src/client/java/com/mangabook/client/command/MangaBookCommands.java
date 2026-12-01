@@ -42,6 +42,18 @@ public final class MangaBookCommands {
                             openScreenNextTick(MangaCreatorScreen.Tab.CREATE);
                             return 1;
                         }))
+                .then(ClientCommands.literal("code")
+                        .executes(ctx -> {
+                            openScreenNextTick(MangaCreatorScreen.Tab.CODE);
+                            return 1;
+                        }))
+                .then(ClientCommands.literal("cancel")
+                        .executes(ctx -> {
+                            ClientBookActions.cancelCurrentOperation();
+                            ctx.getSource().sendFeedback(Component.literal("[Mag Book] Cancelled active operation.")
+                                    .withStyle(ChatFormatting.YELLOW));
+                            return 1;
+                        }))
                 .then(ClientCommands.literal("library")
                         .executes(ctx -> {
                             openScreenNextTick(MangaCreatorScreen.Tab.LIBRARY);

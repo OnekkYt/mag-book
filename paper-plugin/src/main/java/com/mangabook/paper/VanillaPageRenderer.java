@@ -20,25 +20,37 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Builds readable vanilla Minecraft Written Books for players WITHOUT the Fabric mod:
- *  - When the player has accepted the MangaBook Server Resource Pack -> renders REAL CRISP 224x250 full-color PNG
- *    pages directly inside the vanilla book via custom bitmap font glyphs (mangabook:pages)!
- *  - Fallback (if player declined pack or pack still building) -> renders colored Unicode Braille (34x52 dots).
+ * Builds readable vanilla Minecraft Written Books for players WITHOUT the Mag Book Fabric mod:
+ *  - Code Books (PHP, Java, Python, etc.): syntax-colored readable code pages directly in vanilla books!
+ *  - Image/PDF/Manga Books: crisp 224x250 Bitmap-Font Resource Pack OR colored Braille fallback!
+ *  - MP4 Video Books: cover page with https://github.com/OnekkYt/mag-book + keyframe previews!
  */
 public final class VanillaPageRenderer {
     public static final Key FONT_PAGES = Key.key("mangabook", "pages");
+    public static final String DOWNLOAD_URL = PaperMangaBookItem.DOWNLOAD_URL;
 
     private static final int CHAR_COLS = 17;
     private static final int CHAR_ROWS = 13;
     private static final int PIXEL_W = CHAR_COLS * 2;
     private static final int PIXEL_H = CHAR_ROWS * 4;
 
-    // 1 cover page + 98 art pages + optional 1 nav page = max 100 vanilla pages
     public static final int PAGES_PER_SLICE = 98;
+
+    private static final int CODE_LINE_CHARS = 18;
+    private static final int CODE_LINES_PER_PAGE = 13;
+
+    private static final Set<String> CODE_KEYWORDS = Set.of(
+            "php", "echo", "print", "function", "return", "if", "else", "elseif", "for", "foreach",
+            "as", "while", "switch", "case", "break", "continue", "class", "interface", "new",
+            "public", "private", "protected", "static", "const", "var", "let", "def", "import",
+            "from", "try", "catch", "throw", "true", "false", "null", "void", "int", "string", "boolean"
+    );
 
     private static final int[][] BRAILLE_BITS = {
             {0x01, 0x08},
@@ -64,7 +76,137 @@ public final class VanillaPageRenderer {
         brailleCache.clear();
     }
 
+    public List<Component> buildCodePages(ProtocolCodec.BookRecord data, String code) {
+        String lang = (data.codeLanguage() == null || data.codeLanguage().isBlank())
+                ? "php" : data.codeLanguage().toLowerCase(Locale.ROOT);
+        List<Component> pages = new ArrayList<>();
+
+        TextComponent.Builder cover = Component.text();
+        cover.append(Component.text("[Mag Book v2]\n", NamedTextColor.DARK_BLUE, TextDecoration.BOLD));
+        cover.append(Component.text(data.title() + "\n", NamedTextColor.BLACK, TextDecoration.BOLD));
+        if (data.author() != null && !data.author().isBlank()) {
+            cover.append(Component.text("by " + data.author() + "\n", NamedTextColor.DARK_GRAY));
+        }
+        cover.append(Component.text("Code: " + lang.toUpperCase(Locale.ROOT) + "\n\n", NamedTextColor.DARK_GREEN));
+        cover.append(Component.text("Turn page to read code.\n\n", NamedTextColor.DARK_GRAY));
+        cover.append(Component.text("Download Mag Book:\n", NamedTextColor.DARK_GRAY));
+        cover.append(Component.text(DOWNLOAD_URL + "\n\n", NamedTextColor.BLUE, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(DOWNLOAD_URL)));
+        cover.append(Component.text("ID: " + data.bookId(), NamedTextColor.GRAY));
+        pages.add(cover.build());
+
+        List<String> wrapped = wrapCodeLines(code == null ? "" : code);
+        int maxCodePages = 99;
+        for (int start = 0; start < wrapped.size() && pages.size() <= maxCodePages; start += CODE_LINES_PER_PAGE) {
+            int end = Math.min(wrapped.size(), start + CODE_LINES_PER_PAGE);
+            TextComponent.Builder pageB = Component.text();
+            for (int i = start; i < end; i++) {
+                if (i > start) pageB.append(Component.newline());
+                pageB.append(highlightCodeLine(wrapped.get(i), lang));
+            }
+            pages.add(pageB.build());
+        }
+        return pages;
+    }
+
+    private static List<String> wrapCodeLines(String code) {
+        List<String> out = new ArrayList<>();
+        String normalized = code.replace("\r\n", "\n").replace('\r', '\n').replace("\t", "  ");
+        for (String raw : normalized.split("\n", -1)) {
+            if (raw.length() <= CODE_LINE_CHARS) {
+                out.add(raw);
+            } else {
+                int pos = 0;
+                while (pos < raw.length()) {
+                    int end = Math.min(raw.length(), pos + CODE_LINE_CHARS);
+                    out.add(raw.substring(pos, end));
+                    pos = end;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Component highlightCodeLine(String line, String lang) {
+        if (line == null || line.isEmpty()) return Component.empty();
+        if ("text".equals(lang)) return Component.text(line, TextColor.color(0x1A1A1A));
+        boolean isPhp = "php".equals(lang);
+        boolean isPy = "python".equals(lang);
+        TextComponent.Builder out = Component.text();
+        int n = line.length();
+        int i = 0;
+        while (i < n) {
+            char c = line.charAt(i);
+            if (isPhp && (line.startsWith("<?php", i) || line.startsWith("<?=", i) || line.startsWith("?>", i))) {
+                String tag = line.startsWith("<?php", i) ? "<?php" : line.substring(i, i + 2);
+                if (line.startsWith("<?=", i)) tag = "<?=";
+                out.append(Component.text(tag, TextColor.color(0xB01030)));
+                i += tag.length();
+                continue;
+            }
+            if ((c == '/' && i + 1 < n && line.charAt(i + 1) == '/') || (c == '#' && (isPhp || isPy))) {
+                out.append(Component.text(line.substring(i), TextColor.color(0x6B7280)));
+                break;
+            }
+            if (c == '"' || c == '\'') {
+                int start = i++;
+                while (i < n) {
+                    char sc = line.charAt(i);
+                    if (sc == '\\' && i + 1 < n) { i += 2; continue; }
+                    i++;
+                    if (sc == c) break;
+                }
+                out.append(Component.text(line.substring(start, i), TextColor.color(0x1A7F37)));
+                continue;
+            }
+            if (isPhp && c == '$' && i + 1 < n && (Character.isLetter(line.charAt(i + 1)) || line.charAt(i + 1) == '_')) {
+                int start = i++;
+                while (i < n && (Character.isLetterOrDigit(line.charAt(i)) || line.charAt(i) == '_')) i++;
+                out.append(Component.text(line.substring(start, i), TextColor.color(0x0369A1)));
+                continue;
+            }
+            if (Character.isDigit(c)) {
+                int start = i++;
+                while (i < n && (Character.isDigit(line.charAt(i)) || line.charAt(i) == '.')) i++;
+                out.append(Component.text(line.substring(start, i), TextColor.color(0xB45309)));
+                continue;
+            }
+            if (Character.isLetter(c) || c == '_') {
+                int start = i++;
+                while (i < n && (Character.isLetterOrDigit(line.charAt(i)) || line.charAt(i) == '_')) i++;
+                String word = line.substring(start, i);
+                int rgb = CODE_KEYWORDS.contains(word.toLowerCase(Locale.ROOT)) ? 0x7E22CE : 0x1F2937;
+                out.append(Component.text(word, TextColor.color(rgb)));
+                continue;
+            }
+            int start = i++;
+            while (i < n && !Character.isLetterOrDigit(line.charAt(i)) && line.charAt(i) != '_'
+                    && line.charAt(i) != '"' && line.charAt(i) != '\'' && line.charAt(i) != '/'
+                    && line.charAt(i) != '#' && line.charAt(i) != '$' && line.charAt(i) != '<') {
+                i++;
+            }
+            out.append(Component.text(line.substring(start, i), TextColor.color(0x374151)));
+        }
+        return out.build();
+    }
+
     public ItemStack buildVanillaViewBook(ProtocolCodec.BookRecord data, int startPage, boolean useResourcePack) {
+        if (data.isCode()) {
+            String code = storage.loadCode(data.bookId()).orElse("// Code not uploaded yet.");
+            List<Component> codePages = buildCodePages(data, code);
+            ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
+            BookMeta meta = (BookMeta) book.getItemMeta();
+            if (meta != null) {
+                String safeTitle = data.title() == null || data.title().isBlank() ? "Code Book" : data.title();
+                meta.setTitle(safeTitle.length() > 32 ? safeTitle.substring(0, 32) : safeTitle);
+                meta.setAuthor(data.author() == null || data.author().isBlank() ? "Mag Book" : data.author());
+                meta.setGeneration(BookMeta.Generation.ORIGINAL);
+                meta.pages(codePages);
+                book.setItemMeta(meta);
+            }
+            return book;
+        }
+
         int totalPages = Math.max(1, data.pageCount());
         int clampedStart = Math.max(0, Math.min(startPage, totalPages - 1));
         int endExclusive = Math.min(totalPages, clampedStart + PAGES_PER_SLICE);
@@ -81,7 +223,6 @@ public final class VanillaPageRenderer {
 
             if (glyph != null) {
                 anyGlyphUsed = true;
-                // Color MUST be WHITE so vanilla book black text doesn't tint the bitmap PNG black!
                 artPages.add(Component.text(String.valueOf(glyph))
                         .font(FONT_PAGES)
                         .color(NamedTextColor.WHITE));
@@ -96,7 +237,6 @@ public final class VanillaPageRenderer {
             }
         }
 
-        // Cover / Chapter header page
         bookPages.add(buildHeaderPage(data, clampedStart, endExclusive, anyGlyphUsed, useResourcePack));
         bookPages.addAll(artPages);
 
@@ -107,9 +247,9 @@ public final class VanillaPageRenderer {
         ItemStack book = new ItemStack(Material.WRITTEN_BOOK, 1);
         BookMeta meta = (BookMeta) book.getItemMeta();
         if (meta != null) {
-            String safeTitle = data.title() == null || data.title().isBlank() ? "Manga Book" : data.title();
+            String safeTitle = data.title() == null || data.title().isBlank() ? "Mag Book" : data.title();
             meta.setTitle(safeTitle.length() > 32 ? safeTitle.substring(0, 32) : safeTitle);
-            meta.setAuthor(data.author() == null || data.author().isBlank() ? "MangaBook" : data.author());
+            meta.setAuthor(data.author() == null || data.author().isBlank() ? "Mag Book" : data.author());
             meta.setGeneration(BookMeta.Generation.ORIGINAL);
             meta.pages(bookPages);
             book.setItemMeta(meta);
@@ -125,23 +265,25 @@ public final class VanillaPageRenderer {
             boolean playerHasPack
     ) {
         TextComponent.Builder b = Component.text();
-        b.append(Component.text("[Mag Book]\n", NamedTextColor.DARK_BLUE, TextDecoration.BOLD));
+        b.append(Component.text("[Mag Book v2]\n", NamedTextColor.DARK_BLUE, TextDecoration.BOLD));
         b.append(Component.text(data.title() + "\n", NamedTextColor.BLACK));
         if (data.author() != null && !data.author().isBlank()) {
             b.append(Component.text("by " + data.author() + "\n", NamedTextColor.DARK_GRAY));
         }
-        b.append(Component.text("Pages " + (start + 1) + "-" + endExclusive + " / " + data.pageCount() + "\n", NamedTextColor.DARK_AQUA));
-        b.append(Component.text("Mode: " + (data.rightToLeft() ? "Manga (RTL)" : "Comic (LTR)") + "\n\n", NamedTextColor.GRAY));
+        if (data.isVideo()) {
+            b.append(Component.text("MP4 Video Preview\n", NamedTextColor.DARK_PURPLE));
+        } else {
+            b.append(Component.text("Pages " + (start + 1) + "-" + endExclusive + " / " + data.pageCount() + "\n", NamedTextColor.DARK_AQUA));
+        }
+        b.append(Component.text("\nDownload Mag Book:\n", NamedTextColor.DARK_GRAY));
+        b.append(Component.text(DOWNLOAD_URL + "\n\n", NamedTextColor.BLUE, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(DOWNLOAD_URL)));
 
         if (showingHdGlyphs) {
             b.append(Component.text("HD Resource Pack Active!\n", NamedTextColor.DARK_GREEN, TextDecoration.BOLD));
-            b.append(Component.text("Turn page to read.\n", NamedTextColor.DARK_GRAY));
-        } else {
-            b.append(Component.text("Turn page to read\n(Braille fallback).\n\n", NamedTextColor.DARK_GRAY));
-            if (packManager != null && packManager.isEnabled() && !playerHasPack) {
-                b.append(Component.text("[Load Clear HD Images]\n", NamedTextColor.DARK_GREEN, TextDecoration.BOLD, TextDecoration.UNDERLINED)
-                        .clickEvent(ClickEvent.runCommand("/mangabookpack")));
-            }
+        } else if (packManager != null && packManager.isEnabled() && !playerHasPack) {
+            b.append(Component.text("[Load Clear HD Images]\n", NamedTextColor.DARK_GREEN, TextDecoration.BOLD, TextDecoration.UNDERLINED)
+                    .clickEvent(ClickEvent.runCommand("/mangabookpack")));
         }
 
         if (start > 0) {
@@ -172,22 +314,14 @@ public final class VanillaPageRenderer {
     private Component getOrRenderBraillePage(String bookId, int pageIndex) {
         String key = PaperBookStorage.sanitizeBookId(bookId) + ":" + pageIndex;
         Component cached = brailleCache.get(key);
-        if (cached != null) {
-            return cached;
-        }
+        if (cached != null) return cached;
         try {
             byte[] png = storage.readPage(bookId, pageIndex);
-            if (png == null || png.length == 0) {
-                return null;
-            }
+            if (png == null || png.length == 0) return null;
             BufferedImage img = ImageIO.read(new ByteArrayInputStream(png));
-            if (img == null) {
-                return null;
-            }
+            if (img == null) return null;
             Component rendered = renderImageToColoredBraille(img);
-            if (brailleCache.size() > 600) {
-                brailleCache.clear();
-            }
+            if (brailleCache.size() > 600) brailleCache.clear();
             brailleCache.put(key, rendered);
             return rendered;
         } catch (IOException e) {

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""
+Mag Book v2 VPS VIP manager CLI.
+Usage:
+  magbook-vip list
+  magbook-vip add <minecraft_username>
+  magbook-vip remove <minecraft_username>
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("MANGABOOK_DATA_DIR", "/opt/mangabook-backend/data"))
+VIP_FILE = DATA_DIR / "vip_users.json"
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{1,24}$")
+DEFAULT_VIPS = [
+    "lubieloki",
+    "AdamMickiewicz",
+    "Onekk_",
+    "Empik",
+    "bzimienny",
+    "Ertiii21",
+]
+
+
+def load_vips() -> list[str]:
+    if not VIP_FILE.is_file():
+        return list(DEFAULT_VIPS)
+    try:
+        data = json.loads(VIP_FILE.read_text("utf-8"))
+        if isinstance(data, list):
+            return [str(x).strip() for x in data if str(x).strip()]
+    except Exception:
+        pass
+    return list(DEFAULT_VIPS)
+
+
+def save_vips(users: list[str]) -> None:
+    VIP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    seen: dict[str, str] = {}
+    for u in users:
+        clean = u.strip()
+        if clean and USERNAME_RE.match(clean):
+            seen[clean.lower()] = clean
+    VIP_FILE.write_text(json.dumps(list(seen.values()), indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+
+    cmd = sys.argv[1].lower()
+    vips = load_vips()
+
+    if cmd == "list":
+        print(f"Mag Book v2 VIP users ({len(vips)}, 250 MB MP4 limit):")
+        for u in vips:
+            print(f"  - {u}")
+        return 0
+
+    if cmd in ("add", "remove") and len(sys.argv) >= 3:
+        target = sys.argv[2].strip()
+        if not USERNAME_RE.match(target):
+            print(f"Error: invalid Minecraft username '{target}'", file=sys.stderr)
+            return 1
+        if cmd == "add":
+            if any(u.lower() == target.lower() for u in vips):
+                print(f"Already VIP: {target}")
+            else:
+                vips.append(target)
+                save_vips(vips)
+                print(f"Added VIP: {target}")
+        else:
+            new_vips = [u for u in vips if u.lower() != target.lower()]
+            if len(new_vips) == len(vips):
+                print(f"Not found in VIP list: {target}")
+            else:
+                save_vips(new_vips)
+                print(f"Removed VIP: {target}")
+        return 0
+
+    print(__doc__.strip(), file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -17,6 +17,9 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+/**
+ * Mag Book v2 storage manager (stores under books_v2/, incompatible with legacy v1 books).
+ */
 public final class BookStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -30,7 +33,8 @@ public final class BookStorage {
     }
 
     public static Path getBooksDir() {
-        Path dir = getRootDir().resolve("books");
+        // Separate v2 storage directory so v1 books are never mixed with v2
+        Path dir = getRootDir().resolve("books_v2");
         ensureDir(dir);
         return dir;
     }
@@ -70,6 +74,18 @@ public final class BookStorage {
         return getBookDir(bookId).resolve(String.format(Locale.ROOT, "page_%04d.png", pageIndex + 1));
     }
 
+    public static Path getVideoBundleFile(String bookId) {
+        return getBookDir(bookId).resolve("video.mbv");
+    }
+
+    public static Path getAudioFile(String bookId) {
+        return getBookDir(bookId).resolve("audio.wav");
+    }
+
+    public static Path getCodeFile(String bookId) {
+        return getBookDir(bookId).resolve("code.json");
+    }
+
     public static boolean hasPage(String bookId, int pageIndex) {
         if (bookId == null || bookId.isBlank() || pageIndex < 0) return false;
         return Files.isRegularFile(getPageFile(bookId, pageIndex));
@@ -89,16 +105,50 @@ public final class BookStorage {
         Files.write(getPageFile(bookId, pageIndex), pngBytes);
     }
 
+    public static void saveCode(String bookId, String title, String author, String language, String code) throws IOException {
+        Path bookDir = getBookDir(bookId);
+        Files.createDirectories(bookDir);
+        CodeDocument doc = new CodeDocument(
+                MangaBookData.FORMAT_VERSION,
+                sanitizeBookId(bookId),
+                title,
+                author,
+                language == null ? "php" : language.toLowerCase(Locale.ROOT),
+                code == null ? "" : code
+        );
+        Files.writeString(getCodeFile(bookId), GSON.toJson(doc), StandardCharsets.UTF_8);
+    }
+
+    public static Optional<CodeDocument> loadCode(String bookId) {
+        Path file = getCodeFile(bookId);
+        if (!Files.isRegularFile(file)) {
+            return Optional.empty();
+        }
+        try {
+            CodeDocument doc = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), CodeDocument.class);
+            if (doc == null || doc.formatVersion != MangaBookData.FORMAT_VERSION || doc.code == null) {
+                return Optional.empty();
+            }
+            return Optional.of(doc);
+        } catch (Exception e) {
+            MangaBookMod.LOGGER.warn("Failed to read code file for {}", bookId, e);
+            return Optional.empty();
+        }
+    }
+
     public static void saveMetadata(MangaBookData data) throws IOException {
         Path bookDir = getBookDir(data.bookId());
         Files.createDirectories(bookDir);
         BookManifest manifest = new BookManifest(
-                data.bookId(),
+                MangaBookData.FORMAT_VERSION,
+                sanitizeBookId(data.bookId()),
                 data.title(),
                 data.author(),
                 data.pageCount(),
                 data.rightToLeft(),
                 data.twoPageSpread(),
+                data.contentType() == null ? MangaBookData.TYPE_PAGES : data.contentType(),
+                data.codeLanguage() == null ? "" : data.codeLanguage(),
                 System.currentTimeMillis()
         );
         Path metaFile = bookDir.resolve("book.json");
@@ -113,20 +163,23 @@ public final class BookStorage {
         try {
             String json = Files.readString(metaFile, StandardCharsets.UTF_8);
             BookManifest m = GSON.fromJson(json, BookManifest.class);
-            if (m == null || m.bookId == null || m.pageCount <= 0) {
+            if (m == null || m.formatVersion != MangaBookData.FORMAT_VERSION || m.bookId == null || m.pageCount <= 0) {
                 return Optional.empty();
             }
             return Optional.of(new MangaBookData(
+                    m.formatVersion,
                     sanitizeBookId(m.bookId),
                     m.title != null ? m.title : m.bookId,
                     m.author != null ? m.author : "Unknown",
                     m.pageCount,
                     m.rightToLeft,
                     m.twoPageSpread,
-                    0
+                    0,
+                    m.contentType != null ? m.contentType : MangaBookData.TYPE_PAGES,
+                    m.codeLanguage != null ? m.codeLanguage : ""
             ));
         } catch (Exception e) {
-            MangaBookMod.LOGGER.warn("Failed to read book metadata for {}", bookId, e);
+            MangaBookMod.LOGGER.warn("Failed to read v2 book metadata for {}", bookId, e);
             return Optional.empty();
         }
     }
@@ -141,7 +194,7 @@ public final class BookStorage {
                     try {
                         String json = Files.readString(metaFile, StandardCharsets.UTF_8);
                         BookManifest m = GSON.fromJson(json, BookManifest.class);
-                        if (m != null && m.bookId != null && m.pageCount > 0) {
+                        if (m != null && m.formatVersion == MangaBookData.FORMAT_VERSION && m.bookId != null && m.pageCount > 0) {
                             manifests.add(m);
                         }
                     } catch (Exception ignored) {
@@ -156,13 +209,16 @@ public final class BookStorage {
         List<MangaBookData> result = new ArrayList<>(manifests.size());
         for (BookManifest m : manifests) {
             result.add(new MangaBookData(
+                    m.formatVersion,
                     sanitizeBookId(m.bookId),
                     m.title != null ? m.title : m.bookId,
                     m.author != null ? m.author : "Unknown",
                     m.pageCount,
                     m.rightToLeft,
                     m.twoPageSpread,
-                    0
+                    0,
+                    m.contentType != null ? m.contentType : MangaBookData.TYPE_PAGES,
+                    m.codeLanguage != null ? m.codeLanguage : ""
             ));
         }
         return result;
@@ -193,13 +249,26 @@ public final class BookStorage {
         }
     }
 
+    public record CodeDocument(
+            int formatVersion,
+            String bookId,
+            String title,
+            String author,
+            String language,
+            String code
+    ) {
+    }
+
     private record BookManifest(
+            int formatVersion,
             String bookId,
             String title,
             String author,
             int pageCount,
             boolean rightToLeft,
             boolean twoPageSpread,
+            String contentType,
+            String codeLanguage,
             long createdAt
     ) {
     }

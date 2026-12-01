@@ -1,28 +1,30 @@
-# Mag Book (Fabric 26.2 + Paper 26.2 + Cloud Backend)
+# Mag Book v2 (Fabric 26.2 + Paper 26.2 + Cloud Backend)
 
-Automatically converts **PDFs**, **manga archives (`.cbz` / `.zip`)**, **folders of images**, and **single images** into readable Minecraft books!
+Automatically turns **MP4 videos**, **code files (PHP, Java, Python, etc.)**, **PDFs**, **manga archives (`.cbz` / `.zip`)**, **folders of images**, and **single images** into interactive Minecraft books!
+
+> **v2 Format Notice:** Mag Book v2 (`[Mag Book v2]`) is intentionally incompatible with legacy v1 books.
 
 ## Features
+- **MP4 Media Books (Video + Synchronized Audio)**:
+  - Drag & drop any `.mp4` onto the Minecraft window to play video + audio inside a custom in-game player (`Play/Pause`, `Restart`, `Loop`, `Mute`, clickable seekbar).
+  - **Upload size limits:** **20 MB** for normal players, **250 MB** for VIP players.
+  - Pre-configured VIP list (`lubieloki`, `AdamMickiewicz`, `Onekk_`, `Empik`, `bzimienny`, `Ertiii21`) + server-side management via **`/magbookvip add|remove|list <player>`** (Paper) or **`magbook-vip add|remove|list <player>`** (Cloud VPS).
+- **In-Game Code Editor (PHP & More)**:
+  - Built-in multi-line **Code Editor** tab supporting **PHP** (default), Java, Python, JS, HTML, CSS, SQL, JSON, C++, and Text — type, paste, or drag-and-drop source files directly onto Minecraft.
+  - Modded players open a dark IDE-style syntax-highlighted viewer with line numbers, **Copy Code**, and **Edit Copy**.
+  - **Players without the mod** can still read every line of code cleanly inside the vanilla Written Book (with parchment syntax coloring on Paper/Fabric servers).
 - **Full-Resolution HD Book Reader** (Fabric 26.2 client mod, Java 25):
-  - Single-page & Two-Page Book Spread layouts (`S`)
-  - Right-to-Left (Manga) & Left-to-Right (Comic/Textbook) reading order (`R`)
-  - Parchment Book & Dark Theater themes (`T`)
-  - Zoom (`+` / `-` / `0` or `Ctrl + Scroll`) & click-drag panning
-  - Natural alphanumeric chapter/page sorting (`page_2` before `page_10`)
-  - Smart tall-strip (webtoon) gutter auto-splitting, optional 2-page scan splitting & margin trimming
-  - Drag & drop `.pdf`, `.cbz`, `.zip`, folders, or images directly onto the Minecraft window!
-- **Survival-Friendly**:
-  - Craft **Blank Mag Book** (`Book + Ink Sac + Paper`) — consumed when binding books in Survival
-  - Clone bound Mag Books in any crafting grid (`1 Mag Book + 1..8 Blank Mag Books`)
-  - Native **Chiseled Bookshelf** storage (`#minecraft:bookshelf_books`)
-- **Works on ANY Multiplayer Server**:
-  1. **Zero-Plugin Mode (Cloud Backend + Vanilla Book & Quill):** Works on any Vanilla, Paper, Spigot, or Realms server without server plugins! Put a vanilla Book & Quill in your hotbar (`slots 1–9`), press `M`, and write — modded friends stream full HD pages from the Cloud Backend, while vanilla friends read Unicode Braille art pages!
-  2. **Paper 26.2 Companion Plugin (`paper-plugin/`):** Adds server-side survival crafting/cloning, chunked HD syncing, and an automatic **Dynamic Bitmap-Font Resource Pack** so even 100% vanilla players see real crisp full-color PNG pages inside vanilla books!
+  - Single-page & Two-Page Book Spread layouts (`S`), RTL/LTR reading order (`R`), Parchment/Dark themes (`T`), zoom & pan.
+  - Multi-book anti-spam cooldown (`2.6s`) to prevent `"Book edited too quickly!"` kicks, plus a dedicated **Cancel** button to stop any conversion, upload, or signing immediately.
+  - Every generated book includes the official download link: `https://github.com/OnekkYt/mag-book`.
+- **Survival-Friendly & Multiplayer Ready**:
+  - Craft **Blank Mag Book** (`Book + Ink Sac + Paper`) and clone bound books in any crafting grid.
+  - Works on **ANY server** via Cloud Backend + Book & Quill, OR with the optional **Paper 26.2 Companion Plugin** (`paper-plugin/`).
 
 ## Project Structure
-- Root (`src/`, `build.gradle`): **Mag Book Fabric 26.2 Mod** (bundles Apache PDFBox 3.0.8 via Jar-in-Jar)
-- `paper-plugin/`: **MagBookPaper** companion plugin for Paper 26.2
-- `cloud-backend/`: Zero-dependency Python 3 HTTP backend (`server.py`) for plugin-free multiplayer sharing
+- Root (`src/`, `build.gradle`): **Mag Book Fabric 26.2 Mod** (`mag-book-2.0.0.jar`, bundles Apache PDFBox 3.0.8)
+- `paper-plugin/`: **MagBookPaper** companion plugin for Paper 26.2 (`mag-book-paper-2.0.0.jar`)
+- `cloud-backend/`: Python 3 HTTP backend (`server.py`, `magbook-vip`) with `ffmpeg` MP4 transcoding & VIP enforcement
 
 ## Building
 Requires **JDK 25**.
@@ -36,12 +38,15 @@ cd paper-plugin
 ./gradlew build
 ```
 
-## In-Game Usage
-- Press **`M`** (or run `/magbook` / `/mb`) to open the Creator & Library screen.
-- `/magbook create <path>` — convert a `.pdf`, `.cbz`, `.zip`, folder, or image
-- `/magbook import` — batch-convert everything in `.minecraft/mangabook/import/`
-- `/magbook library` — open your Library
+## In-Game Commands
+- Press **`M`** (or `/magbook` / `/mb`) — open Media/Books, Code Editor & Library
+- `/magbook code` — open directly to the Code Editor
+- `/magbook cancel` — cancel an active conversion/upload/signing job
+- `/magbook create <path>` — convert a `.mp4`, `.pdf`, `.cbz`, `.zip`, folder, or image
+- `/magbook import` — batch-import everything in `.minecraft/mangabook/import/`
+- `/magbook library` — open your v2 Library
 - `/magbook backend [url]` — view or change the Cloud Backend URL
+- `/magbookvip <list|add|remove> [player]` *(Paper server OP)* — manage VIP MP4 players
 
 ## License
 MIT

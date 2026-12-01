@@ -37,7 +37,12 @@ public final class VanillaBookExporter {
     }
 
     public static List<ItemStack> createVanillaBooks(MangaBookData data) throws IOException {
+        if (data.isCode()) {
+            String code = BookStorage.loadCode(data.bookId()).map(BookStorage.CodeDocument::code).orElse("");
+            return createVanillaCodeBooks(data, data.codeLanguage(), code);
+        }
         List<Filterable<Component>> allPages = new ArrayList<>();
+        allPages.add(Filterable.passThrough(buildCoverComponent(data, null)));
         for (int i = 0; i < data.pageCount(); i++) {
             byte[] png = BookStorage.readPageBytes(data.bookId(), i);
             if (png == null) continue;
@@ -46,6 +51,54 @@ public final class VanillaBookExporter {
             allPages.add(Filterable.passThrough(renderImageToPageComponent(img)));
         }
 
+        return packIntoVolumes(data, allPages);
+    }
+
+    public static List<ItemStack> createVanillaCodeBooks(MangaBookData data, String language, String code) {
+        String lang = (language == null || language.isBlank()) ? "php" : language.toLowerCase();
+        List<Filterable<Component>> allPages = new ArrayList<>();
+        allPages.add(Filterable.passThrough(buildCoverComponent(data, lang)));
+
+        List<String> wrapped = VanillaBrailleBookWriter.wrapCodeLines(code == null ? "" : code);
+        final int linesPerPage = 13;
+        for (int start = 0; start < wrapped.size(); start += linesPerPage) {
+            int end = Math.min(wrapped.size(), start + linesPerPage);
+            MutableComponent pageComp = Component.empty();
+            for (int i = start; i < end; i++) {
+                if (i > start) pageComp.append(Component.literal("\n"));
+                pageComp.append(CodeSyntaxHighlighter.highlightLineForVanillaBook(wrapped.get(i), lang));
+            }
+            allPages.add(Filterable.passThrough(pageComp));
+        }
+        return packIntoVolumes(data, allPages);
+    }
+
+    private static Component buildCoverComponent(MangaBookData data, String codeLang) {
+        MutableComponent c = Component.empty();
+        c.append(Component.literal(VanillaBrailleBookWriter.COVER_HEADER + "\n")
+                .withStyle(Style.EMPTY.withBold(true).withColor(TextColor.fromRgb(0x8B4513))));
+        c.append(Component.literal(data.title() + "\n")
+                .withStyle(Style.EMPTY.withBold(true).withColor(TextColor.fromRgb(0x1E1E1E))));
+        if (codeLang != null) {
+            c.append(Component.literal("Code: " + codeLang.toUpperCase() + "\n")
+                    .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x1A7F37))));
+        } else if (data.isVideo()) {
+            c.append(Component.literal("Type: MP4 Video\n")
+                    .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x7E22CE))));
+        } else {
+            c.append(Component.literal("Pages: " + data.pageCount() + "\n")
+                    .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x444444))));
+        }
+        c.append(Component.literal("\nDownload Mag Book:\n")
+                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x333333))));
+        c.append(Component.literal(VanillaBrailleBookWriter.DOWNLOAD_URL + "\n\n")
+                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x0055AA)).withUnderlined(true)));
+        c.append(Component.literal(VanillaBrailleBookWriter.ID_PREFIX + data.bookId())
+                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x777777))));
+        return c;
+    }
+
+    private static List<ItemStack> packIntoVolumes(MangaBookData data, List<Filterable<Component>> allPages) {
         List<ItemStack> books = new ArrayList<>();
         if (allPages.isEmpty()) {
             return books;
@@ -66,7 +119,7 @@ public final class VanillaBookExporter {
 
             WrittenBookContent content = new WrittenBookContent(
                     Filterable.passThrough(volTitle),
-                    data.author() == null || data.author().isBlank() ? "MangaBook" : data.author(),
+                    data.author() == null || data.author().isBlank() ? "Mag Book" : data.author(),
                     0,
                     new ArrayList<>(volPages),
                     true

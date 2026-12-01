@@ -439,7 +439,7 @@ public final class ResourcePackManager {
     }
 
     private List<PageEntry> discoverAllStoredPages() throws IOException {
-        Path booksDir = dataDir.resolve("books");
+        Path booksDir = dataDir.resolve("books_v2");
         if (!Files.isDirectory(booksDir)) {
             return List.of();
         }

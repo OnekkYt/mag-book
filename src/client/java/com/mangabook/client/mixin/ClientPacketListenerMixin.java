@@ -2,7 +2,7 @@ package com.mangabook.client.mixin;
 
 import com.mangabook.client.ClientBookActions;
 import com.mangabook.client.CloudBackendClient;
-import com.mangabook.client.gui.MangaBookReaderScreen;
+import com.mangabook.client.MangaBookClient;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.converter.BookStorage;
 import com.mangabook.converter.VanillaBrailleBookWriter;
@@ -21,11 +21,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Optional;
 
 /**
- * Intercepts vanilla ClientboundOpenBookPacket when right-clicking a MangaBook-tagged Written Book
- * on unmodded servers (no server plugin needed!):
- *  - If pages exist locally -> opens HD MangaBookReaderScreen immediately with ZERO flash!
- *  - If not on disk yet -> fetches metadata & streams HD pages from the MangaBook Cloud Backend!
- *  - Hold Shift + Right-Click anytime to open the vanilla Braille Written Book screen instead.
+ * Intercepts vanilla ClientboundOpenBookPacket ONLY for Mag Book v2 Written Books ([Mag Book v2] header).
+ * Old v1 books are ignored and open as normal vanilla books.
+ * Routes PAGES -> MangaBookReaderScreen, VIDEO -> MediaBookPlayerScreen, CODE -> CodeBookReaderScreen.
+ * Hold Shift + Right-Click anytime to open the vanilla Written Book screen instead.
  */
 @Mixin(ClientPacketListener.class)
 public class ClientPacketListenerMixin {
@@ -39,6 +38,7 @@ public class ClientPacketListenerMixin {
         if (!stack.is(Items.WRITTEN_BOOK)) {
             return;
         }
+        // Strictly v2 only — old v1 books return empty and open normally
         Optional<String> bookIdOpt = VanillaBrailleBookWriter.extractBookIdFromWrittenBook(stack);
         if (bookIdOpt.isEmpty()) {
             return;
@@ -50,19 +50,18 @@ public class ClientPacketListenerMixin {
         if (localData.isPresent()) {
             ci.cancel();
             MangaBookData data = localData.get();
-            mc.execute(() -> mc.gui.setScreen(new MangaBookReaderScreen(data, copy)));
+            mc.execute(() -> mc.gui.setScreen(MangaBookClient.createReaderScreen(data, copy)));
             return;
         }
 
-        // Not cached locally yet (e.g. a friend handed us this vanilla Written Book!) -> fetch from Cloud Backend
         if (CloudBackendClient.isEnabled()) {
             ci.cancel();
-            ClientBookActions.sendChatFeedback("Loading HD manga from cloud...", ChatFormatting.YELLOW);
+            ClientBookActions.sendChatFeedback("Loading Mag Book v2 from cloud...", ChatFormatting.YELLOW);
             CloudBackendClient.fetchMetadataAsync(bookId, cloudOpt -> mc.execute(() -> {
                 if (cloudOpt.isPresent()) {
-                    mc.gui.setScreen(new MangaBookReaderScreen(cloudOpt.get(), copy));
+                    mc.gui.setScreen(MangaBookClient.createReaderScreen(cloudOpt.get(), copy));
                 } else {
-                    ClientBookActions.sendChatFeedback("Book not found on cloud yet — opening vanilla Braille view.", ChatFormatting.GRAY);
+                    ClientBookActions.sendChatFeedback("Book not found on cloud yet — opening vanilla view.", ChatFormatting.GRAY);
                     mc.gui.setScreen(new BookViewScreen(BookViewScreen.BookAccess.fromItem(copy)));
                 }
             }));

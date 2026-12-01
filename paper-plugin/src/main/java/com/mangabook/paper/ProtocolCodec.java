@@ -8,35 +8,55 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Wire-compatible Minecraft VarInt / ByteBufCodecs encoder & decoder shared with the MangaBook Fabric mod.
+ * Wire-compatible Minecraft VarInt / ByteBufCodecs encoder & decoder shared with Mag Book v2 Fabric mod.
+ * Intentionally incompatible with v1 (requires formatVersion == 2).
  */
 public final class ProtocolCodec {
+    public static final int FORMAT_VERSION = 2;
+    public static final String TYPE_PAGES = "PAGES";
+    public static final String TYPE_VIDEO = "VIDEO";
+    public static final String TYPE_CODE = "CODE";
+
     public static final int CHUNK_SIZE = 24 * 1024; // 24 KB <= 32 KB Paper plugin message limit
     public static final int MAX_CHUNKS = 200;
     public static final int MAX_PAGE_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_CODE_BYTES = 512 * 1024;
     private static final long STALE_MS = 60_000L;
 
     private ProtocolCodec() {
     }
 
     public record BookRecord(
+            int formatVersion,
             String bookId,
             String title,
             String author,
             int pageCount,
             boolean rightToLeft,
             boolean twoPageSpread,
-            int currentPage
+            int currentPage,
+            String contentType,
+            String codeLanguage
     ) {
-        public static final BookRecord EMPTY = new BookRecord("", "Blank Manga Book", "", 0, true, true, 0);
+        public static final BookRecord EMPTY = new BookRecord(
+                FORMAT_VERSION, "", "Blank Mag Book", "", 0, true, true, 0, TYPE_PAGES, ""
+        );
 
         public boolean isValid() {
-            return bookId != null && !bookId.isBlank() && pageCount > 0;
+            return formatVersion == FORMAT_VERSION && bookId != null && !bookId.isBlank() && pageCount > 0;
+        }
+
+        public boolean isVideo() {
+            return TYPE_VIDEO.equalsIgnoreCase(contentType);
+        }
+
+        public boolean isCode() {
+            return TYPE_CODE.equalsIgnoreCase(contentType);
         }
 
         public BookRecord withReadingState(int newPage, boolean rtl, boolean spread) {
             int clamped = pageCount <= 0 ? 0 : Math.max(0, Math.min(newPage, pageCount - 1));
-            return new BookRecord(bookId, title, author, pageCount, rtl, spread, clamped);
+            return new BookRecord(formatVersion, bookId, title, author, pageCount, rtl, spread, clamped, contentType, codeLanguage);
         }
     }
 
@@ -96,6 +116,7 @@ public final class ProtocolCodec {
         }
 
         public BookRecord readBookRecord() {
+            int formatVersion = readVarInt();
             String bookId = readString(128);
             String title = readString(256);
             String author = readString(128);
@@ -103,7 +124,9 @@ public final class ProtocolCodec {
             boolean rtl = readBoolean();
             boolean spread = readBoolean();
             int currentPage = readVarInt();
-            return new BookRecord(bookId, title, author, pageCount, rtl, spread, currentPage);
+            String contentType = readString(32);
+            String codeLanguage = readString(32);
+            return new BookRecord(formatVersion, bookId, title, author, pageCount, rtl, spread, currentPage, contentType, codeLanguage);
         }
     }
 
@@ -143,6 +166,7 @@ public final class ProtocolCodec {
         }
 
         public Writer writeBookRecord(BookRecord data) {
+            writeVarInt(data.formatVersion());
             writeString(data.bookId());
             writeString(data.title());
             writeString(data.author());
@@ -150,6 +174,8 @@ public final class ProtocolCodec {
             writeBoolean(data.rightToLeft());
             writeBoolean(data.twoPageSpread());
             writeVarInt(data.currentPage());
+            writeString(data.contentType() == null ? TYPE_PAGES : data.contentType());
+            writeString(data.codeLanguage() == null ? "" : data.codeLanguage());
             return this;
         }
 

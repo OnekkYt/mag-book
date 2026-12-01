@@ -2,18 +2,28 @@ name: MagBookPaper
 version: '${version}'
 main: com.mangabook.paper.MangaBookPaperPlugin
 api-version: '26.2'
-description: Companion Paper plugin for Mag Book — full HD Fabric reader + automatic dynamic Bitmap-Font Resource Pack so vanilla players see real crisp images in books!
+description: Companion Paper plugin for Mag Book v2 — MP4 Video, Code Editor (PHP/etc.), PDF/Manga HD sync, VIP MP4 manager, and Bitmap-Font Resource Pack!
 authors:
   - Mag Book
+permissions:
+  magbook.admin:
+    description: Manage Mag Book v2 VIP players and admin commands
+    default: op
 commands:
   mangabookserver:
-    description: Check MangaBookPaper status or get a Blank Manga Book
+    description: Check MagBookPaper v2 status or get a Blank Mag Book
     usage: /mangabookserver [info|blank]
-    aliases: [mbserver]
+    aliases: [magbookserver, mbserver]
   mangabookview:
-    description: View a page slice of a MangaBook in vanilla book UI
+    description: View a page slice of a Mag Book v2 in vanilla book UI
     usage: /mangabookview <bookId> [startPage]
+    aliases: [magbookview]
   mangabookpack:
-    description: Load or refresh the MangaBook HD Vanilla Resource Pack
+    description: Load or refresh the Mag Book HD Vanilla Resource Pack
     usage: /mangabookpack
-    aliases: [mbpack]
+    aliases: [magbookpack, mbpack]
+  magbookvip:
+    description: Add, remove, or list VIP players with extended MP4 upload limits (250 MB)
+    usage: /magbookvip <list|add|remove> [player]
+    aliases: [mbvip, mangabookvip]
+    permission: magbook.admin
