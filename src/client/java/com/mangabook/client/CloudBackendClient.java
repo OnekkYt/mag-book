@@ -496,38 +496,44 @@ public final class CloudBackendClient {
         }
         String safeId = BookStorage.sanitizeBookId(bookId);
         String baseUrl = getBackendUrl();
-        try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/api/v2/books/" + safeId + "/meta"))
-                    .timeout(Duration.ofSeconds(10))
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() != 200) {
-                return Optional.empty();
+        String[] endpoints = {
+                baseUrl + "/api/v2/books/" + safeId + "/meta",
+                baseUrl + "/api/books/" + safeId + "/meta"
+        };
+        for (String endpoint : endpoints) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(10))
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() != 200) {
+                    continue;
+                }
+                CloudMeta m = GSON.fromJson(resp.body(), CloudMeta.class);
+                if (m == null || m.pageCount <= 0) {
+                    continue;
+                }
+                MangaBookData data = new MangaBookData(
+                        MangaBookData.FORMAT_VERSION,
+                        safeId,
+                        m.title != null ? m.title : safeId,
+                        m.author != null ? m.author : "Unknown",
+                        m.pageCount,
+                        m.rightToLeft,
+                        m.twoPageSpread,
+                        0,
+                        m.contentType != null && !m.contentType.isBlank() ? m.contentType : MangaBookData.TYPE_PAGES,
+                        m.codeLanguage != null ? m.codeLanguage : ""
+                );
+                BookStorage.saveMetadata(data);
+                return Optional.of(data);
+            } catch (Exception e) {
+                MangaBookMod.LOGGER.warn("Failed fetching cloud metadata for {} ({}): {}", safeId, endpoint, e.getMessage());
             }
-            CloudMeta m = GSON.fromJson(resp.body(), CloudMeta.class);
-            if (m == null || m.formatVersion != MangaBookData.FORMAT_VERSION || m.pageCount <= 0) {
-                return Optional.empty();
-            }
-            MangaBookData data = new MangaBookData(
-                    m.formatVersion,
-                    safeId,
-                    m.title != null ? m.title : safeId,
-                    m.author != null ? m.author : "Unknown",
-                    m.pageCount,
-                    m.rightToLeft,
-                    m.twoPageSpread,
-                    0,
-                    m.contentType != null ? m.contentType : MangaBookData.TYPE_PAGES,
-                    m.codeLanguage != null ? m.codeLanguage : ""
-            );
-            BookStorage.saveMetadata(data);
-            return Optional.of(data);
-        } catch (Exception e) {
-            MangaBookMod.LOGGER.warn("Failed fetching cloud metadata for {}: {}", safeId, e.getMessage());
-            return Optional.empty();
         }
+        return Optional.empty();
     }
 
     public static void fetchMetadataAsync(String bookId, Consumer<Optional<MangaBookData>> callback) {
@@ -545,21 +551,26 @@ public final class CloudBackendClient {
         }
         String safeId = BookStorage.sanitizeBookId(bookId);
         String baseUrl = getBackendUrl();
-        try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/api/v2/books/" + safeId + "/pages/" + pageIndex))
-                    .timeout(Duration.ofSeconds(20))
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() == 200 && resp.body() != null && resp.body().length > 16) {
-                return resp.body();
+        String[] endpoints = {
+                baseUrl + "/api/v2/books/" + safeId + "/pages/" + pageIndex,
+                baseUrl + "/api/books/" + safeId + "/pages/" + pageIndex
+        };
+        for (String endpoint : endpoints) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(20))
+                        .GET()
+                        .build();
+                HttpResponse<byte[]> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
+                if (resp.statusCode() == 200 && resp.body() != null && resp.body().length > 16) {
+                    return resp.body();
+                }
+            } catch (Exception e) {
+                MangaBookMod.LOGGER.warn("Failed fetching cloud page {} of {}: {}", pageIndex, safeId, e.getMessage());
             }
-            return null;
-        } catch (Exception e) {
-            MangaBookMod.LOGGER.warn("Failed fetching cloud page {} of {}: {}", pageIndex, safeId, e.getMessage());
-            return null;
         }
+        return null;
     }
 
     private static String sanitizeHeader(String raw) {

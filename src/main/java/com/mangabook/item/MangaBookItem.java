@@ -27,9 +27,17 @@ public class MangaBookItem extends Item {
         return stack;
     }
 
+    public static MangaBookData getBookData(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return null;
+        MangaBookData v2 = stack.get(ModComponents.MANGA_BOOK_DATA);
+        if (v2 != null && v2.isValid()) return v2;
+        MangaBookData v1 = stack.get(ModComponents.LEGACY_MANGA_BOOK_DATA);
+        return (v1 != null && v1.isValid()) ? v1 : null;
+    }
+
     @Override
     public Component getName(ItemStack stack) {
-        MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+        MangaBookData data = getBookData(stack);
         if (data != null && data.isValid() && data.title() != null && !data.title().isBlank()) {
             return Component.literal(data.title());
         }
@@ -40,7 +48,7 @@ public class MangaBookItem extends Item {
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide()) {
-            MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+            MangaBookData data = getBookData(stack);
             if (data != null && data.isValid()) {
                 ClientScreenHooks.openReader(stack);
             } else {
@@ -58,7 +66,7 @@ public class MangaBookItem extends Item {
             Consumer<Component> tooltipAdder,
             TooltipFlag flag
     ) {
-        MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+        MangaBookData data = getBookData(stack);
         if (data != null && data.isValid()) {
             if (data.author() != null && !data.author().isBlank()) {
                 tooltipAdder.accept(Component.literal("by " + data.author()).withStyle(ChatFormatting.GRAY));

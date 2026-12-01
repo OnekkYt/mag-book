@@ -26,6 +26,7 @@ HOST = os.environ.get("MANGABOOK_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MANGABOOK_PORT", "8787"))
 DATA_DIR = Path(os.environ.get("MANGABOOK_DATA_DIR", "/opt/mangabook-backend/data"))
 BOOKS_V2_DIR = DATA_DIR / "books_v2"
+BOOKS_V1_DIR = DATA_DIR / "books"
 VIP_FILE = DATA_DIR / "vip_users.json"
 ADMIN_TOKEN_FILE = DATA_DIR / "admin_token.txt"
 
@@ -59,6 +60,40 @@ def sanitize_book_id(raw: str) -> str | None:
     if not raw or not BOOK_ID_RE.match(raw):
         return None
     return raw
+
+
+def resolve_book_file(book_id: str, filename: str) -> Path | None:
+    """Checks v2 storage first, then falls back to legacy v1 books/ directory."""
+    v2 = BOOKS_V2_DIR / book_id / filename
+    if v2.is_file():
+        return v2
+    v1 = BOOKS_V1_DIR / book_id / filename
+    if v1.is_file():
+        return v1
+    return None
+
+
+def load_normalized_meta(book_id: str) -> dict | None:
+    meta_file = resolve_book_file(book_id, "book.json")
+    if meta_file is None:
+        return None
+    try:
+        raw = json.loads(meta_file.read_text("utf-8"))
+        if not isinstance(raw, dict):
+            return None
+        raw.setdefault("formatVersion", FORMAT_VERSION)
+        raw["formatVersion"] = FORMAT_VERSION
+        raw.setdefault("bookId", book_id)
+        raw.setdefault("title", book_id)
+        raw.setdefault("author", "Unknown")
+        raw.setdefault("pageCount", 1)
+        raw.setdefault("rightToLeft", True)
+        raw.setdefault("twoPageSpread", True)
+        raw.setdefault("contentType", "PAGES")
+        raw.setdefault("codeLanguage", "")
+        return raw
+    except Exception:
+        return None
 
 
 def atomic_write(target: Path, data: bytes) -> None:
@@ -347,12 +382,18 @@ class MagBookHandler(BaseHTTPRequestHandler):
         path = strip_prefix(self.path)
 
         if path in ("/", "/health"):
-            count = sum(1 for p in BOOKS_V2_DIR.iterdir() if p.is_dir()) if BOOKS_V2_DIR.exists() else 0
+            ids = set()
+            for root in (BOOKS_V2_DIR, BOOKS_V1_DIR):
+                if root.exists():
+                    for p in root.iterdir():
+                        if p.is_dir():
+                            ids.add(p.name)
             self.send_json(200, {
                 "ok": True,
                 "service": "mag-book-backend",
                 "formatVersion": FORMAT_VERSION,
-                "books": count,
+                "legacyV1Supported": True,
+                "books": len(ids),
                 "normalMp4LimitMb": NORMAL_MP4_LIMIT_MB,
                 "vipMp4LimitMb": VIP_MP4_LIMIT_MB,
             })
@@ -366,43 +407,42 @@ class MagBookHandler(BaseHTTPRequestHandler):
             })
             return
 
-        if path == "/api/v2/books":
-            books = []
-            if BOOKS_V2_DIR.exists():
-                for d in sorted(BOOKS_V2_DIR.iterdir()):
-                    meta_file = d / "book.json"
-                    if meta_file.is_file():
-                        try:
-                            books.append(json.loads(meta_file.read_text("utf-8")))
-                        except Exception:
-                            pass
-            self.send_json(200, {"formatVersion": FORMAT_VERSION, "books": books})
+        if path in ("/api/v2/books", "/api/books"):
+            by_id: dict[str, dict] = {}
+            for root in (BOOKS_V2_DIR, BOOKS_V1_DIR):
+                if root.exists():
+                    for d in sorted(root.iterdir()):
+                        if d.is_dir() and d.name not in by_id:
+                            meta = load_normalized_meta(d.name)
+                            if meta is not None:
+                                by_id[d.name] = meta
+            self.send_json(200, {"formatVersion": FORMAT_VERSION, "books": list(by_id.values())})
             return
 
-        # GET /api/v2/books/<bookId>/meta
-        m = re.match(r"^/api/v2/books/([^/]+)/meta$", path)
+        # GET /api/v2/books/<bookId>/meta or legacy /api/books/<bookId>/meta
+        m = re.match(r"^/api/(?:v2/)?books/([^/]+)/meta$", path)
         if m:
             book_id = sanitize_book_id(m.group(1))
             if not book_id:
                 self.send_json(400, {"error": "Invalid bookId"})
                 return
-            meta_file = BOOKS_V2_DIR / book_id / "book.json"
-            if not meta_file.is_file():
-                self.send_json(404, {"error": "Book not found (v2 only)"})
+            meta = load_normalized_meta(book_id)
+            if meta is None:
+                self.send_json(404, {"error": "Book not found"})
                 return
-            self.send_file(200, "application/json; charset=utf-8", meta_file, "public, max-age=60")
+            self.send_json(200, meta)
             return
 
-        # GET /api/v2/books/<bookId>/pages/<pageIndex>
-        m = re.match(r"^/api/v2/books/([^/]+)/pages/([0-9]+)$", path)
+        # GET /api/v2/books/<bookId>/pages/<pageIndex> or legacy /api/books/<bookId>/pages/<pageIndex>
+        m = re.match(r"^/api/(?:v2/)?books/([^/]+)/pages/([0-9]+)$", path)
         if m:
             book_id = sanitize_book_id(m.group(1))
             page_idx = int(m.group(2))
             if not book_id or page_idx < 0 or page_idx > MAX_PAGE_INDEX:
                 self.send_json(400, {"error": "Invalid bookId or pageIndex"})
                 return
-            page_file = BOOKS_V2_DIR / book_id / f"page_{page_idx + 1:04d}.png"
-            if not page_file.is_file():
+            page_file = resolve_book_file(book_id, f"page_{page_idx + 1:04d}.png")
+            if page_file is None:
                 self.send_json(404, {"error": "Page not found"})
                 return
             self.send_file(200, "image/png", page_file)

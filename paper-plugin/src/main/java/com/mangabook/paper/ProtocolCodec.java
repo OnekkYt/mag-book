@@ -43,7 +43,7 @@ public final class ProtocolCodec {
         );
 
         public boolean isValid() {
-            return formatVersion == FORMAT_VERSION && bookId != null && !bookId.isBlank() && pageCount > 0;
+            return formatVersion >= 1 && formatVersion <= FORMAT_VERSION && bookId != null && !bookId.isBlank() && pageCount > 0;
         }
 
         public boolean isVideo() {
@@ -56,7 +56,9 @@ public final class ProtocolCodec {
 
         public BookRecord withReadingState(int newPage, boolean rtl, boolean spread) {
             int clamped = pageCount <= 0 ? 0 : Math.max(0, Math.min(newPage, pageCount - 1));
-            return new BookRecord(formatVersion, bookId, title, author, pageCount, rtl, spread, clamped, contentType, codeLanguage);
+            return new BookRecord(FORMAT_VERSION, bookId, title, author, pageCount, rtl, spread, clamped,
+                    contentType == null || contentType.isBlank() ? TYPE_PAGES : contentType,
+                    codeLanguage == null ? "" : codeLanguage);
         }
     }
 

@@ -8,6 +8,7 @@ import com.mangabook.client.gui.MangaCreatorScreen;
 import com.mangabook.client.gui.MediaBookPlayerScreen;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.item.ClientScreenHooks;
+import com.mangabook.item.MangaBookItem;
 import com.mangabook.network.ModNetworking;
 import com.mangabook.registry.ModComponents;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -47,7 +48,7 @@ public class MangaBookClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientScreenHooks.register(
                 stack -> {
-                    MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+                    MangaBookData data = MangaBookItem.getBookData(stack);
                     Minecraft.getInstance().gui.setScreen(createReaderScreen(data, ItemStack.EMPTY));
                 },
                 () -> Minecraft.getInstance().gui.setScreen(new MangaCreatorScreen(MangaCreatorScreen.Tab.CREATE))

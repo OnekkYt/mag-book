@@ -27,6 +27,8 @@ import java.util.Optional;
  */
 public final class VanillaBrailleBookWriter {
     public static final String COVER_HEADER = "[Mag Book v2]";
+    public static final String LEGACY_HEADER_V1 = "[Mag Book]";
+    public static final String LEGACY_HEADER_MANGA = "[MangaBook]";
     public static final String DOWNLOAD_URL = "https://github.com/OnekkYt/mag-book";
     public static final String ID_PREFIX = "ID: ";
 
@@ -200,7 +202,7 @@ public final class VanillaBrailleBookWriter {
     }
 
     /**
-     * Strictly requires [Mag Book v2] header — intentionally incompatible with old v1 books.
+     * Recognizes both v2 ([Mag Book v2]) and legacy v1 ([Mag Book], [MangaBook]) Written Books.
      */
     public static Optional<String> extractBookIdFromWrittenBook(ItemStack stack) {
         if (stack == null || !stack.is(Items.WRITTEN_BOOK)) {
@@ -212,7 +214,9 @@ public final class VanillaBrailleBookWriter {
         }
         Filterable<Component> firstPage = content.pages().get(0);
         String text = firstPage.raw().getString();
-        if (text == null || !text.contains(COVER_HEADER)) {
+        if (text == null || (!text.contains(COVER_HEADER)
+                && !text.contains(LEGACY_HEADER_V1)
+                && !text.contains(LEGACY_HEADER_MANGA))) {
             return Optional.empty();
         }
         int idx = text.indexOf(ID_PREFIX);

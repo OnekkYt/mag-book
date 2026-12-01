@@ -439,33 +439,37 @@ public final class ResourcePackManager {
     }
 
     private List<PageEntry> discoverAllStoredPages() throws IOException {
-        Path booksDir = dataDir.resolve("books_v2");
-        if (!Files.isDirectory(booksDir)) {
-            return List.of();
-        }
-        List<PageEntry> entries = new ArrayList<>();
-        try (Stream<Path> bookDirs = Files.list(booksDir)) {
-            bookDirs.filter(Files::isDirectory).sorted().forEach(bookDir -> {
-                String bookId = PaperBookStorage.sanitizeBookId(bookDir.getFileName().toString());
-                try (Stream<Path> files = Files.list(bookDir)) {
-                    files.filter(Files::isRegularFile)
-                            .map(p -> p.getFileName().toString())
-                            .filter(name -> name.startsWith("page_") && name.endsWith(".png"))
-                            .sorted()
-                            .forEach(name -> {
-                                try {
-                                    String num = name.substring(5, name.length() - 4);
-                                    int idx = Integer.parseInt(num) - 1;
-                                    if (idx >= 0) {
-                                        entries.add(new PageEntry(bookId, idx));
+        Map<String, PageEntry> byKey = new LinkedHashMap<>();
+        Path[] dirs = { dataDir.resolve("books_v2"), dataDir.resolve("books") };
+        for (Path booksDir : dirs) {
+            if (!Files.isDirectory(booksDir)) {
+                continue;
+            }
+            try (Stream<Path> bookDirs = Files.list(booksDir)) {
+                bookDirs.filter(Files::isDirectory).sorted().forEach(bookDir -> {
+                    String bookId = PaperBookStorage.sanitizeBookId(bookDir.getFileName().toString());
+                    try (Stream<Path> files = Files.list(bookDir)) {
+                        files.filter(Files::isRegularFile)
+                                .map(p -> p.getFileName().toString())
+                                .filter(name -> name.startsWith("page_") && name.endsWith(".png"))
+                                .sorted()
+                                .forEach(name -> {
+                                    try {
+                                        String num = name.substring(5, name.length() - 4);
+                                        int idx = Integer.parseInt(num) - 1;
+                                        if (idx >= 0) {
+                                            PageEntry e = new PageEntry(bookId, idx);
+                                            byKey.putIfAbsent(e.key(), e);
+                                        }
+                                    } catch (NumberFormatException ignored) {
                                     }
-                                } catch (NumberFormatException ignored) {
-                                }
-                            });
-                } catch (IOException ignored) {
-                }
-            });
+                                });
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
         }
+        List<PageEntry> entries = new ArrayList<>(byKey.values());
         entries.sort(Comparator.comparing(PageEntry::bookId).thenComparingInt(PageEntry::pageIndex));
         return entries;
     }

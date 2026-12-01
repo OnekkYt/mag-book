@@ -158,13 +158,14 @@ public final class ModNetworking {
                 for (InteractionHand hand : InteractionHand.values()) {
                     ItemStack held = player.getItemInHand(hand);
                     if (held.is(ModItems.MANGA_BOOK)) {
-                        MangaBookData existing = held.get(ModComponents.MANGA_BOOK_DATA);
+                        MangaBookData existing = MangaBookItem.getBookData(held);
                         if (existing != null && existing.bookId().equals(payload.bookId())) {
                             held.set(ModComponents.MANGA_BOOK_DATA, existing.withReadingState(
                                     payload.currentPage(),
                                     payload.rightToLeft(),
                                     payload.twoPageSpread()
                             ));
+                            held.remove(ModComponents.LEGACY_MANGA_BOOK_DATA);
                             return;
                         }
                     }

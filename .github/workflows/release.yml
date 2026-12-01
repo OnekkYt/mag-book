@@ -66,7 +66,7 @@ jobs:
           body: |
             ## Mag Book ${{ steps.tag.outputs.name }} — Minecraft 26.2
 
-            > **Breaking Change (v2 Format):** Mag Book v2 books (`[Mag Book v2]`) are intentionally incompatible with legacy v1 books.
+            > **Backwards Compatible:** Supports both new v2 books (`[Mag Book v2]`) and legacy v1 books (`[Mag Book]` / `[MangaBook]`).
 
             ### Downloads
             - **`mag-book-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)

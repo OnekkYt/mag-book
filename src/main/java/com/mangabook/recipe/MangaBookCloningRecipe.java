@@ -36,7 +36,7 @@ public class MangaBookCloningRecipe extends CustomRecipe {
 
             if (stack.is(ModItems.MANGA_BOOK)) {
                 if (!sourceBook.isEmpty()) return false;
-                MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+                MangaBookData data = MangaBookItem.getBookData(stack);
                 if (data == null || !data.isValid()) return false;
                 sourceBook = stack;
             } else if (stack.is(ModItems.BLANK_MANGA_BOOK)) {
@@ -70,7 +70,7 @@ public class MangaBookCloningRecipe extends CustomRecipe {
         if (sourceBook.isEmpty() || blankCount <= 0) {
             return ItemStack.EMPTY;
         }
-        MangaBookData data = sourceBook.get(ModComponents.MANGA_BOOK_DATA);
+        MangaBookData data = MangaBookItem.getBookData(sourceBook);
         if (data == null || !data.isValid()) {
             return ItemStack.EMPTY;
         }

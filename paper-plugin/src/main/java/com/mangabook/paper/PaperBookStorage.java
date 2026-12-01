@@ -11,13 +11,15 @@ import java.util.Optional;
 import java.util.Properties;
 
 /**
- * Mag Book v2 Paper storage manager (uses books_v2/, incompatible with legacy v1 books).
+ * Mag Book v2 Paper storage manager (reads both books_v2/ and legacy v1 books/).
  */
 public final class PaperBookStorage {
     private final Path booksDir;
+    private final Path legacyBooksDir;
 
     public PaperBookStorage(Path pluginDataFolder) throws IOException {
         this.booksDir = pluginDataFolder.resolve("books_v2");
+        this.legacyBooksDir = pluginDataFolder.resolve("books");
         Files.createDirectories(this.booksDir);
     }
 
@@ -40,8 +42,19 @@ public final class PaperBookStorage {
         return booksDir.resolve(sanitizeBookId(bookId));
     }
 
+    public Path getLegacyBookDir(String bookId) {
+        return legacyBooksDir.resolve(sanitizeBookId(bookId));
+    }
+
     public Path getPageFile(String bookId, int pageIndex) {
         return getBookDir(bookId).resolve(String.format(Locale.ROOT, "page_%04d.png", pageIndex + 1));
+    }
+
+    private Path resolveExistingPageFile(String bookId, int pageIndex) {
+        Path v2 = getPageFile(bookId, pageIndex);
+        if (Files.isRegularFile(v2)) return v2;
+        Path v1 = getLegacyBookDir(bookId).resolve(String.format(Locale.ROOT, "page_%04d.png", pageIndex + 1));
+        return Files.isRegularFile(v1) ? v1 : v2;
     }
 
     public Path getCodeFile(String bookId) {
@@ -50,7 +63,7 @@ public final class PaperBookStorage {
 
     public boolean hasPage(String bookId, int pageIndex) {
         if (bookId == null || bookId.isBlank() || pageIndex < 0) return false;
-        return Files.isRegularFile(getPageFile(bookId, pageIndex));
+        return Files.isRegularFile(resolveExistingPageFile(bookId, pageIndex));
     }
 
     public void writePage(String bookId, int pageIndex, byte[] pngBytes) throws IOException {
@@ -60,7 +73,7 @@ public final class PaperBookStorage {
     }
 
     public byte[] readPage(String bookId, int pageIndex) throws IOException {
-        Path file = getPageFile(bookId, pageIndex);
+        Path file = resolveExistingPageFile(bookId, pageIndex);
         if (!Files.isRegularFile(file)) {
             return null;
         }
@@ -107,13 +120,16 @@ public final class PaperBookStorage {
     public Optional<ProtocolCodec.BookRecord> loadMetadata(String bookId) {
         Path file = getBookDir(bookId).resolve("book.properties");
         if (!Files.isRegularFile(file)) {
-            return Optional.empty();
+            file = getLegacyBookDir(bookId).resolve("book.properties");
+            if (!Files.isRegularFile(file)) {
+                return Optional.empty();
+            }
         }
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(file)) {
             props.load(in);
-            int fmt = Integer.parseInt(props.getProperty("format_version", "0"));
-            if (fmt != ProtocolCodec.FORMAT_VERSION) {
+            int fmt = Integer.parseInt(props.getProperty("format_version", "1"));
+            if (fmt < 1 || fmt > ProtocolCodec.FORMAT_VERSION) {
                 return Optional.empty();
             }
             String id = sanitizeBookId(props.getProperty("book_id", bookId));
@@ -125,7 +141,9 @@ public final class PaperBookStorage {
             String contentType = props.getProperty("content_type", ProtocolCodec.TYPE_PAGES);
             String codeLang = props.getProperty("code_language", "");
             if (pageCount <= 0) return Optional.empty();
-            return Optional.of(new ProtocolCodec.BookRecord(fmt, id, title, author, pageCount, rtl, spread, 0, contentType, codeLang));
+            return Optional.of(new ProtocolCodec.BookRecord(
+                    ProtocolCodec.FORMAT_VERSION, id, title, author, pageCount, rtl, spread, 0, contentType, codeLang
+            ));
         } catch (Exception e) {
             return Optional.empty();
         }

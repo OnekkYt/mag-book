@@ -7,8 +7,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * Mag Book v2 metadata component.
- * Intentionally incompatible with v1 books (requires formatVersion == 2).
+ * Mag Book v2 metadata component (backwards-compatible with legacy v1 books).
  */
 public record MangaBookData(
         int formatVersion,
@@ -53,7 +52,7 @@ public record MangaBookData(
     }
 
     public static final Codec<MangaBookData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.INT.fieldOf("format_version").forGetter(MangaBookData::formatVersion),
+            Codec.INT.optionalFieldOf("format_version", 1).forGetter(MangaBookData::formatVersion),
             Codec.STRING.fieldOf("book_id").forGetter(MangaBookData::bookId),
             Codec.STRING.fieldOf("title").forGetter(MangaBookData::title),
             Codec.STRING.optionalFieldOf("author", "Unknown").forGetter(MangaBookData::author),
@@ -97,7 +96,7 @@ public record MangaBookData(
     };
 
     public boolean isValid() {
-        return formatVersion == FORMAT_VERSION && bookId != null && !bookId.isBlank() && pageCount > 0;
+        return formatVersion >= 1 && formatVersion <= FORMAT_VERSION && bookId != null && !bookId.isBlank() && pageCount > 0;
     }
 
     public boolean isVideo() {
@@ -110,6 +109,8 @@ public record MangaBookData(
 
     public MangaBookData withReadingState(int newPage, boolean newRtl, boolean newSpread) {
         int clamped = pageCount <= 0 ? 0 : Math.max(0, Math.min(newPage, pageCount - 1));
-        return new MangaBookData(formatVersion, bookId, title, author, pageCount, newRtl, newSpread, clamped, contentType, codeLanguage);
+        return new MangaBookData(FORMAT_VERSION, bookId, title, author, pageCount, newRtl, newSpread, clamped,
+                contentType == null || contentType.isBlank() ? TYPE_PAGES : contentType,
+                codeLanguage == null ? "" : codeLanguage);
     }
 }

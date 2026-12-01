@@ -2,7 +2,7 @@
 
 Automatically turns **MP4 videos**, **code files (PHP, Java, Python, etc.)**, **PDFs**, **manga archives (`.cbz` / `.zip`)**, **folders of images**, and **single images** into interactive Minecraft books!
 
-> **v2 Format Notice:** Mag Book v2 (`[Mag Book v2]`) is intentionally incompatible with legacy v1 books.
+> **Backwards Compatible:** Mag Book v2 seamlessly reads both new v2 books (`[Mag Book v2]`) and legacy v1 books (`[Mag Book]` / `[MangaBook]`).
 
 ## Features
 - **MP4 Media Books (Video + Synchronized Audio)**:

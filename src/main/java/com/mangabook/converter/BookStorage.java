@@ -12,8 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -33,10 +35,18 @@ public final class BookStorage {
     }
 
     public static Path getBooksDir() {
-        // Separate v2 storage directory so v1 books are never mixed with v2
         Path dir = getRootDir().resolve("books_v2");
         ensureDir(dir);
         return dir;
+    }
+
+    public static Path getLegacyBooksDir() {
+        return getRootDir().resolve("books");
+    }
+
+    public static Path getLegacyBookDir(String bookId) {
+        String safe = sanitizeBookId(bookId);
+        return getLegacyBooksDir().resolve(safe);
     }
 
     public static Path getImportDir() {
@@ -74,6 +84,13 @@ public final class BookStorage {
         return getBookDir(bookId).resolve(String.format(Locale.ROOT, "page_%04d.png", pageIndex + 1));
     }
 
+    private static Path resolveExistingPageFile(String bookId, int pageIndex) {
+        Path v2 = getPageFile(bookId, pageIndex);
+        if (Files.isRegularFile(v2)) return v2;
+        Path v1 = getLegacyBookDir(bookId).resolve(String.format(Locale.ROOT, "page_%04d.png", pageIndex + 1));
+        return Files.isRegularFile(v1) ? v1 : v2;
+    }
+
     public static Path getVideoBundleFile(String bookId) {
         return getBookDir(bookId).resolve("video.mbv");
     }
@@ -88,11 +105,11 @@ public final class BookStorage {
 
     public static boolean hasPage(String bookId, int pageIndex) {
         if (bookId == null || bookId.isBlank() || pageIndex < 0) return false;
-        return Files.isRegularFile(getPageFile(bookId, pageIndex));
+        return Files.isRegularFile(resolveExistingPageFile(bookId, pageIndex));
     }
 
     public static byte[] readPageBytes(String bookId, int pageIndex) throws IOException {
-        Path file = getPageFile(bookId, pageIndex);
+        Path file = resolveExistingPageFile(bookId, pageIndex);
         if (!Files.isRegularFile(file)) {
             return null;
         }
@@ -158,16 +175,21 @@ public final class BookStorage {
     public static Optional<MangaBookData> loadMetadata(String bookId) {
         Path metaFile = getBookDir(bookId).resolve("book.json");
         if (!Files.isRegularFile(metaFile)) {
-            return Optional.empty();
+            metaFile = getLegacyBookDir(bookId).resolve("book.json");
+            if (!Files.isRegularFile(metaFile)) {
+                return Optional.empty();
+            }
         }
         try {
             String json = Files.readString(metaFile, StandardCharsets.UTF_8);
             BookManifest m = GSON.fromJson(json, BookManifest.class);
-            if (m == null || m.formatVersion != MangaBookData.FORMAT_VERSION || m.bookId == null || m.pageCount <= 0) {
+            if (m == null || m.bookId == null || m.pageCount <= 0) {
                 return Optional.empty();
             }
+            int fmt = (m.formatVersion >= 1 && m.formatVersion <= MangaBookData.FORMAT_VERSION)
+                    ? MangaBookData.FORMAT_VERSION : MangaBookData.FORMAT_VERSION;
             return Optional.of(new MangaBookData(
-                    m.formatVersion,
+                    fmt,
                     sanitizeBookId(m.bookId),
                     m.title != null ? m.title : m.bookId,
                     m.author != null ? m.author : "Unknown",
@@ -175,18 +197,44 @@ public final class BookStorage {
                     m.rightToLeft,
                     m.twoPageSpread,
                     0,
-                    m.contentType != null ? m.contentType : MangaBookData.TYPE_PAGES,
+                    m.contentType != null && !m.contentType.isBlank() ? m.contentType : MangaBookData.TYPE_PAGES,
                     m.codeLanguage != null ? m.codeLanguage : ""
             ));
         } catch (Exception e) {
-            MangaBookMod.LOGGER.warn("Failed to read v2 book metadata for {}", bookId, e);
+            MangaBookMod.LOGGER.warn("Failed to read book metadata for {}", bookId, e);
             return Optional.empty();
         }
     }
 
     public static List<MangaBookData> listBooks() {
-        List<BookManifest> manifests = new ArrayList<>();
-        Path booksDir = getBooksDir();
+        Map<String, BookManifest> byId = new LinkedHashMap<>();
+        collectManifestsFromDir(getBooksDir(), byId);
+        Path legacyDir = getLegacyBooksDir();
+        if (Files.isDirectory(legacyDir)) {
+            collectManifestsFromDir(legacyDir, byId);
+        }
+
+        List<BookManifest> manifests = new ArrayList<>(byId.values());
+        manifests.sort(Comparator.comparingLong((BookManifest m) -> m.createdAt).reversed());
+        List<MangaBookData> result = new ArrayList<>(manifests.size());
+        for (BookManifest m : manifests) {
+            result.add(new MangaBookData(
+                    MangaBookData.FORMAT_VERSION,
+                    sanitizeBookId(m.bookId),
+                    m.title != null ? m.title : m.bookId,
+                    m.author != null ? m.author : "Unknown",
+                    m.pageCount,
+                    m.rightToLeft,
+                    m.twoPageSpread,
+                    0,
+                    m.contentType != null && !m.contentType.isBlank() ? m.contentType : MangaBookData.TYPE_PAGES,
+                    m.codeLanguage != null ? m.codeLanguage : ""
+            ));
+        }
+        return result;
+    }
+
+    private static void collectManifestsFromDir(Path booksDir, Map<String, BookManifest> target) {
         try (Stream<Path> dirs = Files.list(booksDir)) {
             dirs.filter(Files::isDirectory).forEach(dir -> {
                 Path metaFile = dir.resolve("book.json");
@@ -194,38 +242,27 @@ public final class BookStorage {
                     try {
                         String json = Files.readString(metaFile, StandardCharsets.UTF_8);
                         BookManifest m = GSON.fromJson(json, BookManifest.class);
-                        if (m != null && m.formatVersion == MangaBookData.FORMAT_VERSION && m.bookId != null && m.pageCount > 0) {
-                            manifests.add(m);
+                        if (m != null && m.bookId != null && m.pageCount > 0) {
+                            target.putIfAbsent(sanitizeBookId(m.bookId), m);
                         }
                     } catch (Exception ignored) {
                     }
                 }
             });
         } catch (IOException e) {
-            MangaBookMod.LOGGER.warn("Failed to list books directory", e);
+            MangaBookMod.LOGGER.warn("Failed to list books directory {}", booksDir, e);
         }
-
-        manifests.sort(Comparator.comparingLong((BookManifest m) -> m.createdAt).reversed());
-        List<MangaBookData> result = new ArrayList<>(manifests.size());
-        for (BookManifest m : manifests) {
-            result.add(new MangaBookData(
-                    m.formatVersion,
-                    sanitizeBookId(m.bookId),
-                    m.title != null ? m.title : m.bookId,
-                    m.author != null ? m.author : "Unknown",
-                    m.pageCount,
-                    m.rightToLeft,
-                    m.twoPageSpread,
-                    0,
-                    m.contentType != null ? m.contentType : MangaBookData.TYPE_PAGES,
-                    m.codeLanguage != null ? m.codeLanguage : ""
-            ));
-        }
-        return result;
     }
 
     public static boolean deleteBook(String bookId) {
-        Path bookDir = getBookDir(bookId);
+        boolean deleted = deleteDirectory(getBookDir(bookId));
+        if (deleteDirectory(getLegacyBookDir(bookId))) {
+            deleted = true;
+        }
+        return deleted;
+    }
+
+    private static boolean deleteDirectory(Path bookDir) {
         if (!Files.exists(bookDir)) return false;
         try (Stream<Path> walk = Files.walk(bookDir)) {
             walk.sorted(Comparator.reverseOrder()).forEach(path -> {
@@ -236,7 +273,7 @@ public final class BookStorage {
             });
             return true;
         } catch (IOException e) {
-            MangaBookMod.LOGGER.warn("Failed to delete book {}", bookId, e);
+            MangaBookMod.LOGGER.warn("Failed to delete book dir {}", bookDir, e);
             return false;
         }
     }

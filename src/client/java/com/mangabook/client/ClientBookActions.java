@@ -7,6 +7,7 @@ import com.mangabook.converter.ConversionOptions;
 import com.mangabook.converter.MangaConverter;
 import com.mangabook.converter.VanillaBookExporter;
 import com.mangabook.converter.VanillaBrailleBookWriter;
+import com.mangabook.item.MangaBookItem;
 import com.mangabook.network.ModNetworking;
 import com.mangabook.network.PageChunkAssembler;
 import com.mangabook.registry.ModComponents;
@@ -215,7 +216,7 @@ public final class ClientBookActions {
         for (int i = 0; i < size; i++) {
             ItemStack stack = inv.getItem(i);
             if (stack.is(ModItems.MANGA_BOOK)) {
-                MangaBookData data = stack.get(ModComponents.MANGA_BOOK_DATA);
+                MangaBookData data = MangaBookItem.getBookData(stack);
                 if (data != null && data.isValid() && bookId.equals(data.bookId())) {
                     return true;
                 }

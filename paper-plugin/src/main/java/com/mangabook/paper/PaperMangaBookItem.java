@@ -22,6 +22,7 @@ public final class PaperMangaBookItem {
     public static final String DOWNLOAD_URL = "https://github.com/OnekkYt/mag-book";
 
     private final NamespacedKey keyBlank;
+    private final NamespacedKey keyBlankLegacy;
     private final NamespacedKey keyFormatVersion;
     private final NamespacedKey keyBookId;
     private final NamespacedKey keyTitle;
@@ -35,6 +36,7 @@ public final class PaperMangaBookItem {
 
     public PaperMangaBookItem(Plugin plugin) {
         this.keyBlank = new NamespacedKey(plugin, "blank_v2");
+        this.keyBlankLegacy = new NamespacedKey(plugin, "blank");
         this.keyFormatVersion = new NamespacedKey(plugin, "format_version");
         this.keyBookId = new NamespacedKey(plugin, "book_id");
         this.keyTitle = new NamespacedKey(plugin, "title");
@@ -72,7 +74,9 @@ public final class PaperMangaBookItem {
             return false;
         }
         ItemMeta meta = stack.getItemMeta();
-        return meta != null && meta.getPersistentDataContainer().has(keyBlank, PersistentDataType.BYTE);
+        if (meta == null) return false;
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        return pdc.has(keyBlank, PersistentDataType.BYTE) || pdc.has(keyBlankLegacy, PersistentDataType.BYTE);
     }
 
     public boolean isBindMaterial(ItemStack stack) {
@@ -133,7 +137,7 @@ public final class PaperMangaBookItem {
     }
 
     /**
-     * Strictly requires format_version == 2 — old v1 books return empty and are ignored.
+     * Reads both Mag Book v2 and legacy v1 Paper books seamlessly.
      */
     public Optional<ProtocolCodec.BookRecord> readBoundMangaBook(ItemStack stack) {
         if (stack == null || stack.getType() != Material.WRITTEN_BOOK || !stack.hasItemMeta()) {
@@ -143,8 +147,8 @@ public final class PaperMangaBookItem {
         if (meta == null) return Optional.empty();
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
 
-        Integer formatVersion = pdc.get(keyFormatVersion, PersistentDataType.INTEGER);
-        if (formatVersion == null || formatVersion != ProtocolCodec.FORMAT_VERSION) {
+        int formatVersion = pdc.getOrDefault(keyFormatVersion, PersistentDataType.INTEGER, 1);
+        if (formatVersion < 1 || formatVersion > ProtocolCodec.FORMAT_VERSION) {
             return Optional.empty();
         }
 
@@ -161,7 +165,7 @@ public final class PaperMangaBookItem {
         String contentType = pdc.getOrDefault(keyContentType, PersistentDataType.STRING, ProtocolCodec.TYPE_PAGES);
         String codeLang = pdc.getOrDefault(keyCodeLanguage, PersistentDataType.STRING, "");
         return Optional.of(new ProtocolCodec.BookRecord(
-                formatVersion, bookId, title, author, pageCount, rtl, spread, currentPage, contentType, codeLang
+                ProtocolCodec.FORMAT_VERSION, bookId, title, author, pageCount, rtl, spread, currentPage, contentType, codeLang
         ));
     }
 

@@ -21,8 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Optional;
 
 /**
- * Intercepts vanilla ClientboundOpenBookPacket ONLY for Mag Book v2 Written Books ([Mag Book v2] header).
- * Old v1 books are ignored and open as normal vanilla books.
+ * Intercepts vanilla ClientboundOpenBookPacket for both Mag Book v2 ([Mag Book v2])
+ * and legacy v1 ([Mag Book], [MangaBook]) Written Books!
  * Routes PAGES -> MangaBookReaderScreen, VIDEO -> MediaBookPlayerScreen, CODE -> CodeBookReaderScreen.
  * Hold Shift + Right-Click anytime to open the vanilla Written Book screen instead.
  */
@@ -38,7 +38,7 @@ public class ClientPacketListenerMixin {
         if (!stack.is(Items.WRITTEN_BOOK)) {
             return;
         }
-        // Strictly v2 only — old v1 books return empty and open normally
+        // Supports both v2 and legacy v1 books
         Optional<String> bookIdOpt = VanillaBrailleBookWriter.extractBookIdFromWrittenBook(stack);
         if (bookIdOpt.isEmpty()) {
             return;
