@@ -24,6 +24,7 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 import javax.sound.sampled.FloatControl;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -31,17 +32,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * In-game MP4 Media Book Player for Mag Book v2.
- * Decodes and plays the compact MBV2 JPEG frame bundle + synchronized WAV audio track
- * with Play/Pause, Restart, Loop, Mute, and clickable Seek bar.
+ * Smooth in-game MP4 Media Book Player for Mag Book v2.
+ * Uses an off-thread look-ahead JPEG prefetch decoder (zero render-thread decode stalls!),
+ * direct BGR->ABGR conversion, monotonic nanoTime / audio-clip clock sync, and drag-to-scrub seeking.
  */
 public class MediaBookPlayerScreen extends Screen {
     private static final int HEADER_HEIGHT = 28;
     private static final int FOOTER_HEIGHT = 48;
+    private static final int PREFETCH_AHEAD = 10;
+    private static final int MAX_SUPPORTED_FRAMES = 12000;
 
     private static final ExecutorService MEDIA_LOADER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "MagBook-MediaLoader");
@@ -55,18 +59,24 @@ public class MediaBookPlayerScreen extends Screen {
     private volatile boolean closed = false;
     private volatile boolean loading = true;
     private volatile String statusText = "Loading MP4 video...";
-    private volatile int fps = 10;
+    private volatile int fps = 24;
     private volatile int videoWidth = 480;
     private volatile int videoHeight = 270;
     private volatile byte[][] jpegFrames = null;
 
-    private boolean playing = true;
-    private boolean looping = true;
-    private boolean muted = false;
-    private int currentFrame = 0;
+    // Off-thread decoded ABGR pixel cache (key = frame index -> int[w*h] in ABGR layout for NativeImage.setPixelABGR)
+    private final ConcurrentHashMap<Integer, int[]> decodedCache = new ConcurrentHashMap<>();
+    private final Object decoderWakeLock = new Object();
+    private Thread decoderThread = null;
+
+    private volatile boolean playing = true;
+    private volatile boolean looping = true;
+    private volatile boolean muted = false;
+    private volatile int currentFrame = 0;
     private int uploadedFrame = -1;
-    private long playStartMs = 0L;
-    private long pausedOffsetMs = 0L;
+    private long playStartNs = 0L;
+    private long pausedOffsetNs = 0L;
+    private boolean draggingSeek = false;
 
     private Clip audioClip = null;
     private NativeImage frameImage = null;
@@ -77,7 +87,6 @@ public class MediaBookPlayerScreen extends Screen {
     private Button loopBtn;
     private Button muteBtn;
 
-    // Seekbar hit area
     private int seekX0, seekY0, seekX1, seekY1;
 
     public MediaBookPlayerScreen(MangaBookData bookData) {
@@ -115,7 +124,7 @@ public class MediaBookPlayerScreen extends Screen {
                 int parsedH;
                 byte[][] parsedFrames;
 
-                try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(mbvFile)))) {
+                try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(mbvFile), 65536))) {
                     byte[] magic = new byte[4];
                     in.readFully(magic);
                     if (magic[0] != 'M' || magic[1] != 'B' || magic[2] != 'V' || magic[3] != '2') {
@@ -124,7 +133,7 @@ public class MediaBookPlayerScreen extends Screen {
                     parsedFps = Math.max(1, Math.min(60, in.readInt()));
                     parsedW = Math.max(16, Math.min(1920, in.readInt()));
                     parsedH = Math.max(16, Math.min(1080, in.readInt()));
-                    int count = Math.max(1, Math.min(2000, in.readInt()));
+                    int count = Math.max(1, Math.min(MAX_SUPPORTED_FRAMES, in.readInt()));
                     parsedFrames = new byte[count][];
                     for (int i = 0; i < count; i++) {
                         int len = in.readInt();
@@ -139,7 +148,17 @@ public class MediaBookPlayerScreen extends Screen {
 
                 if (closed) return;
 
-                // Load optional WAV audio track via javax.sound.sampled
+                // Pre-decode first few frames off-thread BEFORE starting playback so frame 0..5 are instant!
+                int prewarm = Math.min(6, parsedFrames.length);
+                for (int i = 0; i < prewarm && !closed; i++) {
+                    int[] abgr = decodeJpegToAbgr(parsedFrames[i], parsedW, parsedH);
+                    if (abgr != null) {
+                        decodedCache.put(i, abgr);
+                    }
+                }
+
+                if (closed) return;
+
                 Clip loadedClip = null;
                 if (Files.isRegularFile(wavFile) && Files.size(wavFile) > 44) {
                     try (AudioInputStream ais = AudioSystem.getAudioInputStream(wavFile.toFile())) {
@@ -171,14 +190,16 @@ public class MediaBookPlayerScreen extends Screen {
                     this.frameTexture = new DynamicTexture(() -> frameTextureId.toString(), frameImage);
                     Minecraft.getInstance().getTextureManager().register(frameTextureId, frameTexture);
 
+                    startDecoderThread();
+
                     this.loading = false;
                     this.statusText = "";
                     this.currentFrame = 0;
                     this.uploadedFrame = -1;
-                    this.pausedOffsetMs = 0L;
+                    this.pausedOffsetNs = 0L;
                     this.playing = true;
-                    this.playStartMs = System.currentTimeMillis();
-                    uploadFrameToGpu(0);
+                    this.playStartNs = System.nanoTime();
+                    uploadCachedFrameToGpu(0);
                     syncAudioToCurrentPosition(true);
                     updateButtons();
                 });
@@ -188,6 +209,127 @@ public class MediaBookPlayerScreen extends Screen {
                 loading = false;
             }
         });
+    }
+
+    private void startDecoderThread() {
+        decoderThread = new Thread(this::decoderLoop, "MagBook-FrameDecoder");
+        decoderThread.setDaemon(true);
+        decoderThread.setPriority(Thread.NORM_PRIORITY);
+        decoderThread.start();
+    }
+
+    private void wakeDecoder() {
+        synchronized (decoderWakeLock) {
+            decoderWakeLock.notifyAll();
+        }
+    }
+
+    private void decoderLoop() {
+        while (!closed) {
+            byte[][] frames = this.jpegFrames;
+            if (frames == null || frames.length == 0) {
+                sleepQuietly(15);
+                continue;
+            }
+
+            int total = frames.length;
+            int cur = Math.max(0, Math.min(total - 1, this.currentFrame));
+            int w = this.videoWidth;
+            int h = this.videoHeight;
+
+            // Evict old frames outside [cur - 2, cur + PREFETCH_AHEAD + 2] to keep RAM small & GC-free
+            decodedCache.keySet().removeIf(idx -> {
+                if (looping && cur + PREFETCH_AHEAD >= total && idx < (cur + PREFETCH_AHEAD) % total + 2) {
+                    return false;
+                }
+                return idx < cur - 2 || idx > cur + PREFETCH_AHEAD + 3;
+            });
+
+            boolean decodedAny = false;
+            for (int offset = 0; offset <= PREFETCH_AHEAD && !closed; offset++) {
+                int target = cur + offset;
+                if (target >= total) {
+                    if (!looping) break;
+                    target = target % total;
+                }
+                // If user seeked while looping, restart prefetch from new cursor immediately
+                if (Math.abs(this.currentFrame - cur) > PREFETCH_AHEAD) {
+                    break;
+                }
+                if (!decodedCache.containsKey(target)) {
+                    int[] abgr = decodeJpegToAbgr(frames[target], w, h);
+                    if (abgr != null) {
+                        decodedCache.put(target, abgr);
+                    }
+                    decodedAny = true;
+                }
+            }
+
+            if (!decodedAny) {
+                synchronized (decoderWakeLock) {
+                    try {
+                        decoderWakeLock.wait(20);
+                    } catch (InterruptedException ie) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Fast JPEG decode into packed ABGR int[] (exact NativeImage memory order) off the render thread.
+     */
+    private static int[] decodeJpegToAbgr(byte[] jpegBytes, int targetW, int targetH) {
+        if (jpegBytes == null || jpegBytes.length == 0) return null;
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpegBytes));
+            if (img == null) return null;
+            int w = Math.min(img.getWidth(), targetW);
+            int h = Math.min(img.getHeight(), targetH);
+            int[] out = new int[targetW * targetH];
+
+            // Fast path for standard JPEG TYPE_3BYTE_BGR (~5x faster than img.getRGB)
+            if (img.getType() == BufferedImage.TYPE_3BYTE_BGR
+                    && img.getRaster().getDataBuffer() instanceof DataBufferByte dbb
+                    && img.getWidth() == targetW) {
+                byte[] src = dbb.getData();
+                int pixelCount = w * h;
+                int si = 0;
+                for (int i = 0; i < pixelCount; i++) {
+                    int b = src[si++] & 0xFF;
+                    int g = src[si++] & 0xFF;
+                    int r = src[si++] & 0xFF;
+                    out[i] = 0xFF000000 | (b << 16) | (g << 8) | r;
+                }
+                return out;
+            }
+
+            // Fallback path for other BufferedImage color models
+            int[] argb = img.getRGB(0, 0, w, h, null, 0, w);
+            for (int y = 0; y < h; y++) {
+                int srcRow = y * w;
+                int dstRow = y * targetW;
+                for (int x = 0; x < w; x++) {
+                    int px = argb[srcRow + x];
+                    int r = (px >> 16) & 0xFF;
+                    int g = (px >> 8) & 0xFF;
+                    int b = px & 0xFF;
+                    out[dstRow + x] = 0xFF000000 | (b << 16) | (g << 8) | r;
+                }
+            }
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @Override
@@ -213,6 +355,9 @@ public class MediaBookPlayerScreen extends Screen {
         this.muteBtn = this.addRenderableWidget(Button.builder(Component.literal(muted ? "Muted" : "Sound"), b -> {
             muted = !muted;
             applyAudioMute();
+            if (!muted && playing) {
+                syncAudioToCurrentPosition(true);
+            }
             updateButtons();
         }).bounds(x, btnY, 56, 20).build());
         x += 60;
@@ -240,19 +385,20 @@ public class MediaBookPlayerScreen extends Screen {
     private void togglePlayPause() {
         if (jpegFrames == null || jpegFrames.length == 0) return;
         if (playing) {
-            pausedOffsetMs = getElapsedPlaybackMs();
+            pausedOffsetNs = getElapsedPlaybackNs();
             playing = false;
             if (audioClip != null && audioClip.isRunning()) {
                 audioClip.stop();
             }
         } else {
-            long totalMs = getTotalDurationMs();
-            if (pausedOffsetMs >= totalMs - 50) {
-                pausedOffsetMs = 0L;
+            long totalNs = getTotalDurationNs();
+            if (pausedOffsetNs >= totalNs - 50_000_000L) {
+                pausedOffsetNs = 0L;
             }
             playing = true;
-            playStartMs = System.currentTimeMillis() - pausedOffsetMs;
+            playStartNs = System.nanoTime() - pausedOffsetNs;
             syncAudioToCurrentPosition(true);
+            wakeDecoder();
         }
         updateButtons();
     }
@@ -261,19 +407,18 @@ public class MediaBookPlayerScreen extends Screen {
         if (jpegFrames == null || jpegFrames.length == 0) return;
         int clamped = Math.max(0, Math.min(jpegFrames.length - 1, targetFrame));
         currentFrame = clamped;
-        pausedOffsetMs = (clamped * 1000L) / Math.max(1, fps);
-        playStartMs = System.currentTimeMillis() - pausedOffsetMs;
-        uploadFrameToGpu(clamped);
+        pausedOffsetNs = (clamped * 1_000_000_000L) / Math.max(1, fps);
+        playStartNs = System.nanoTime() - pausedOffsetNs;
+        wakeDecoder();
+        uploadCachedFrameToGpu(clamped);
         syncAudioToCurrentPosition(playing);
     }
 
     private void syncAudioToCurrentPosition(boolean shouldPlay) {
         if (audioClip == null) return;
         try {
-            long micro = pausedOffsetMs * 1000L;
-            if (playing) {
-                micro = Math.max(0L, (System.currentTimeMillis() - playStartMs) * 1000L);
-            }
+            long offsetNs = playing ? Math.max(0L, System.nanoTime() - playStartNs) : pausedOffsetNs;
+            long micro = offsetNs / 1000L;
             long clipLen = audioClip.getMicrosecondLength();
             if (clipLen > 0) {
                 audioClip.stop();
@@ -302,66 +447,91 @@ public class MediaBookPlayerScreen extends Screen {
         }
     }
 
-    private long getTotalDurationMs() {
-        if (jpegFrames == null || jpegFrames.length == 0) return 1000L;
-        return Math.max(100L, (jpegFrames.length * 1000L) / Math.max(1, fps));
+    private long getTotalDurationNs() {
+        if (jpegFrames == null || jpegFrames.length == 0) return 1_000_000_000L;
+        return Math.max(100_000_000L, (jpegFrames.length * 1_000_000_000L) / Math.max(1, fps));
     }
 
-    private long getElapsedPlaybackMs() {
-        if (!playing) return pausedOffsetMs;
-        return Math.max(0L, System.currentTimeMillis() - playStartMs);
+    private long getElapsedPlaybackNs() {
+        if (!playing) return pausedOffsetNs;
+        // Lock video frames to the audio hardware clock when audio is active for rock-solid A/V sync!
+        if (audioClip != null && !muted && audioClip.isRunning()) {
+            long audioNs = audioClip.getMicrosecondPosition() * 1000L;
+            if (audioNs > 0L) {
+                playStartNs = System.nanoTime() - audioNs;
+                return audioNs;
+            }
+        }
+        return Math.max(0L, System.nanoTime() - playStartNs);
     }
 
     private void advancePlayback() {
         if (loading || jpegFrames == null || jpegFrames.length == 0) return;
 
-        if (playing) {
-            long totalMs = getTotalDurationMs();
-            long elapsed = System.currentTimeMillis() - playStartMs;
-            if (elapsed >= totalMs) {
+        if (playing && !draggingSeek) {
+            long totalNs = getTotalDurationNs();
+            long elapsedNs = getElapsedPlaybackNs();
+            if (elapsedNs >= totalNs) {
                 if (looping) {
-                    playStartMs = System.currentTimeMillis();
-                    pausedOffsetMs = 0L;
+                    playStartNs = System.nanoTime();
+                    pausedOffsetNs = 0L;
                     currentFrame = 0;
                     syncAudioToCurrentPosition(true);
+                    wakeDecoder();
                 } else {
-                    pausedOffsetMs = totalMs;
+                    pausedOffsetNs = totalNs;
                     currentFrame = jpegFrames.length - 1;
                     playing = false;
                     if (audioClip != null && audioClip.isRunning()) audioClip.stop();
                     updateButtons();
                 }
             } else {
-                int target = (int) ((elapsed * fps) / 1000L);
-                currentFrame = Math.max(0, Math.min(jpegFrames.length - 1, target));
+                int target = (int) ((elapsedNs * fps) / 1_000_000_000L);
+                int clamped = Math.max(0, Math.min(jpegFrames.length - 1, target));
+                if (clamped != currentFrame) {
+                    currentFrame = clamped;
+                    wakeDecoder();
+                }
             }
         }
 
         if (currentFrame != uploadedFrame) {
-            uploadFrameToGpu(currentFrame);
+            uploadCachedFrameToGpu(currentFrame);
         }
     }
 
-    private void uploadFrameToGpu(int frameIdx) {
+    private void uploadCachedFrameToGpu(int frameIdx) {
         if (jpegFrames == null || frameImage == null || frameTexture == null) return;
         if (frameIdx < 0 || frameIdx >= jpegFrames.length) return;
-        try {
-            BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpegFrames[frameIdx]));
-            if (img == null) return;
-            int w = Math.min(img.getWidth(), frameImage.getWidth());
-            int h = Math.min(img.getHeight(), frameImage.getHeight());
-            int[] pixels = img.getRGB(0, 0, w, h, null, 0, w);
-            for (int y = 0; y < h; y++) {
-                int row = y * w;
-                for (int x = 0; x < w; x++) {
-                    frameImage.setPixel(x, y, pixels[row + x] | 0xFF000000);
+
+        int[] abgr = decodedCache.get(frameIdx);
+        if (abgr == null) {
+            // If user just jumped via seekbar and decoder hasn't caught up yet, decode on demand only when paused/seeking
+            if (!playing || draggingSeek || uploadedFrame < 0) {
+                abgr = decodeJpegToAbgr(jpegFrames[frameIdx], videoWidth, videoHeight);
+                if (abgr != null) {
+                    decodedCache.put(frameIdx, abgr);
                 }
+            } else {
+                // During playback, never stall the render thread — wait 1 render tick for the background decoder!
+                wakeDecoder();
+                return;
             }
-            frameTexture.upload();
-            uploadedFrame = frameIdx;
-        } catch (Exception e) {
-            MangaBookMod.LOGGER.warn("Failed decoding video frame {}: {}", frameIdx, e.getMessage());
         }
+        if (abgr == null) return;
+
+        int w = frameImage.getWidth();
+        int h = frameImage.getHeight();
+        if (abgr.length < w * h) return;
+
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                frameImage.setPixelABGR(x, y, abgr[row + x]);
+            }
+        }
+        frameTexture.upload();
+        uploadedFrame = frameIdx;
     }
 
     @Override
@@ -380,6 +550,11 @@ public class MediaBookPlayerScreen extends Screen {
         String titleLine = "[MP4] " + bookData.title()
                 + (bookData.author() != null && !bookData.author().isBlank() ? "  —  " + bookData.author() : "");
         graphics.centeredText(this.font, titleLine, this.width / 2, 10, 0xFFF5ECE0);
+
+        if (!loading && jpegFrames != null && this.width > 420) {
+            String badge = fps + " FPS • " + videoWidth + "x" + videoHeight;
+            graphics.text(this.font, badge, this.width - this.font.width(badge) - 10, 10, 0xFF7D8FA8);
+        }
 
         // Video frame viewport
         int areaX = 16;
@@ -436,16 +611,22 @@ public class MediaBookPlayerScreen extends Screen {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }
 
+    private void scrubToMouseX(double mx) {
+        if (jpegFrames == null || jpegFrames.length == 0) return;
+        double ratio = Math.max(0.0, Math.min(1.0, (mx - seekX0) / Math.max(1.0, (seekX1 - seekX0))));
+        int target = (int) Math.round(ratio * (jpegFrames.length - 1));
+        seekToFrame(target);
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDoubleClick) {
         if (super.mouseClicked(event, isDoubleClick)) return true;
         double mx = event.x();
         double my = event.y();
         if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && jpegFrames != null && jpegFrames.length > 0) {
-            if (mx >= seekX0 && mx <= seekX1 && my >= seekY0 - 4 && my <= seekY1 + 4) {
-                double ratio = (mx - seekX0) / Math.max(1.0, (seekX1 - seekX0));
-                int target = (int) Math.round(ratio * (jpegFrames.length - 1));
-                seekToFrame(target);
+            if (mx >= seekX0 && mx <= seekX1 && my >= seekY0 - 5 && my <= seekY1 + 5) {
+                draggingSeek = true;
+                scrubToMouseX(mx);
                 return true;
             }
             if (my > HEADER_HEIGHT && my < this.height - FOOTER_HEIGHT) {
@@ -454,6 +635,25 @@ public class MediaBookPlayerScreen extends Screen {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (draggingSeek) {
+            scrubToMouseX(event.x());
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (draggingSeek && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            draggingSeek = false;
+            syncAudioToCurrentPosition(playing);
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -475,6 +675,7 @@ public class MediaBookPlayerScreen extends Screen {
         if (key == GLFW.GLFW_KEY_M) {
             muted = !muted;
             applyAudioMute();
+            if (!muted && playing) syncAudioToCurrentPosition(true);
             updateButtons();
             return true;
         }
@@ -491,6 +692,12 @@ public class MediaBookPlayerScreen extends Screen {
 
     private void stopAndReleaseResources() {
         closed = true;
+        wakeDecoder();
+        if (decoderThread != null) {
+            decoderThread.interrupt();
+            decoderThread = null;
+        }
+        decodedCache.clear();
         if (audioClip != null) {
             try {
                 audioClip.stop();

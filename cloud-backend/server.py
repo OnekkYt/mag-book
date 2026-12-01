@@ -49,7 +49,7 @@ MAX_META_BYTES = 32 * 1024
 MAX_CODE_BYTES = 512 * 1024
 MAX_PAGE_BYTES = 6 * 1024 * 1024
 MAX_PAGE_INDEX = 5000
-MAX_VIDEO_FRAMES = 900  # up to 90s at 10fps or 150s at 6fps
+MAX_VIDEO_FRAMES = 3600  # up to 2.5 min at smooth 24fps, 4 min at 15fps, 6 min at 10fps
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 BOOK_ID_RE = re.compile(r"^[a-z0-9_-]{1,48}$")
@@ -165,16 +165,17 @@ def strip_prefix(path: str) -> str:
     return path
 
 
-def probe_video_info(mp4_path: Path) -> tuple[float, int, int, bool]:
-    """Returns (duration_sec, width, height, has_audio)."""
+def probe_video_info(mp4_path: Path) -> tuple[float, int, int, bool, float]:
+    """Returns (duration_sec, width, height, has_audio, src_fps)."""
     duration = 10.0
     width = 480
     height = 270
     has_audio = False
+    src_fps = 24.0
     try:
         cmd = [
             "ffprobe", "-v", "error",
-            "-show_entries", "format=duration:stream=codec_type,width,height",
+            "-show_entries", "format=duration:stream=codec_type,width,height,avg_frame_rate,r_frame_rate",
             "-of", "json", str(mp4_path),
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=True)
@@ -187,11 +188,18 @@ def probe_video_info(mp4_path: Path) -> tuple[float, int, int, bool]:
             if ctype == "video" and st.get("width") and st.get("height"):
                 width = int(st["width"])
                 height = int(st["height"])
+                rate_str = st.get("avg_frame_rate") or st.get("r_frame_rate") or ""
+                if "/" in rate_str:
+                    num, den = rate_str.split("/", 1)
+                    if float(den) > 0 and float(num) > 0:
+                        parsed = float(num) / float(den)
+                        if 1.0 <= parsed <= 120.0:
+                            src_fps = parsed
             elif ctype == "audio":
                 has_audio = True
     except Exception as exc:
         print(f"[MagBookBackend] ffprobe warning: {exc}", flush=True)
-    return duration, width, height, has_audio
+    return duration, width, height, has_audio, src_fps
 
 
 def transcode_mp4_to_bundle(book_dir: Path, mp4_path: Path) -> dict:
@@ -201,12 +209,13 @@ def transcode_mp4_to_bundle(book_dir: Path, mp4_path: Path) -> dict:
       - audio.wav: 22050Hz mono 16-bit PCM WAV (if audio stream exists)
       - page_0001.png..page_0006.png: keyframe preview PNGs for vanilla Braille fallback
     """
-    duration, src_w, src_h, has_audio = probe_video_info(mp4_path)
+    duration, src_w, src_h, has_audio, src_fps = probe_video_info(mp4_path)
 
-    # Choose smooth FPS while capping total frames <= MAX_VIDEO_FRAMES so bundles stay compact & fast
-    fps = 10
-    if duration > 90:
-        fps = max(3, min(10, int(MAX_VIDEO_FRAMES / duration)))
+    # Smooth 24 FPS by default (matching source FPS when lower), scaling down only for very long videos
+    target_fps = max(8, min(24, int(round(src_fps))))
+    if duration * target_fps > MAX_VIDEO_FRAMES:
+        target_fps = max(8, min(24, int(MAX_VIDEO_FRAMES / duration)))
+    fps = target_fps
 
     # Scale max width to 480px (or max height 360px), keeping even dimensions
     scale_filter = "scale='min(480,iw)':'min(360,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"
@@ -215,14 +224,14 @@ def transcode_mp4_to_bundle(book_dir: Path, mp4_path: Path) -> dict:
     try:
         frames_pattern = str(tmp_dir / "f_%05d.jpg")
         cmd_frames = [
-            "ffmpeg", "-y", "-v", "error",
+            "ffmpeg", "-y", "-v", "error", "-threads", "0",
             "-i", str(mp4_path),
             "-vf", f"fps={fps},{scale_filter}",
             "-frames:v", str(MAX_VIDEO_FRAMES),
-            "-q:v", "6",
+            "-q:v", "7",
             frames_pattern,
         ]
-        subprocess.run(cmd_frames, check=True, timeout=180)
+        subprocess.run(cmd_frames, check=True, timeout=240)
 
         frame_files = sorted(tmp_dir.glob("f_*.jpg"))
         if not frame_files:
