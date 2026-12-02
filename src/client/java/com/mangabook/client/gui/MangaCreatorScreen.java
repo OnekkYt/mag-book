@@ -3,6 +3,7 @@ package com.mangabook.client.gui;
 import com.mangabook.client.ClientBookActions;
 import com.mangabook.client.CloudBackendClient;
 import com.mangabook.client.MangaBookClient;
+import com.mangabook.client.sandbox.HtmlBookEngine;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.converter.BookStorage;
 import com.mangabook.converter.CodeSyntaxHighlighter;
@@ -42,7 +43,19 @@ public class MangaCreatorScreen extends Screen {
     private static final int PANEL_HEIGHT = 276;
     private static final int LIBRARY_ROWS_PER_PAGE = 5;
 
-    private static final String DEFAULT_PHP_SNIPPET = "<?php\n// Mag Book v2 Code Book\n$name = \"Minecraft\";\necho \"Hello, \" . $name . \"!\";\n?>";
+    private static final String DEFAULT_PHP_SNIPPET =
+            "<?php\n$player = mc_player();\necho \"<h1>Hello $player!</h1>\";\necho \"<p>Position: \" . mc_pos() . \"</p>\";\n"
+            + "echo \"<p id='cnt'>Clicks: 0</p>\";\n?>\n"
+            + "<button onclick=\"add()\">Click Me!</button>\n"
+            + "<script>\nlet n = 0;\nfunction add() {\n  n++;\n  document.getElementById('cnt').textContent = 'Clicks: ' + n;\n}\n</script>";
+    private static final String DEFAULT_HTML_SNIPPET =
+            "<style>h1 { color: gold; } .card { background-color: #161b22; }</style>\n"
+            + "<h1>Interactive Book!</h1>\n"
+            + "<p id=\"msg\" class=\"card\">Click the button below!</p>\n"
+            + "<button onclick=\"roll()\">Roll Dice</button>\n"
+            + "<script>\nfunction roll() {\n  let r = Math.floor(Math.random() * 6) + 1;\n  document.getElementById('msg').textContent = 'You rolled: ' + r;\n}\n</script>";
+    private static final String DEFAULT_JS_SNIPPET =
+            "console.log('Hello ' + mc.player + '!');\nfor (let i = 1; i <= 5; i++) {\n  console.log('Step #' + i + ' -> ' + (i * i));\n}";
 
     private Tab activeTab;
 
@@ -77,6 +90,7 @@ public class MangaCreatorScreen extends Screen {
     private Button convertButton;
     private Button importAllButton;
     private Button writeCodeButton;
+    private Button testRunCodeButton;
     private Button cancelButton;
 
     private List<MangaBookData> libraryBooks = List.of();
@@ -139,6 +153,7 @@ public class MangaCreatorScreen extends Screen {
         this.convertButton = null;
         this.importAllButton = null;
         this.writeCodeButton = null;
+        this.testRunCodeButton = null;
 
         if (activeTab == Tab.CREATE) {
             initCreateTab(panelX, panelY);
@@ -284,9 +299,21 @@ public class MangaCreatorScreen extends Screen {
         this.addRenderableWidget(Button.builder(
                 Component.literal("Lang: " + codeLanguage.toUpperCase(Locale.ROOT)),
                 b -> {
+                    boolean wasDefault = codeBodyValue.equals(DEFAULT_PHP_SNIPPET)
+                            || codeBodyValue.equals(DEFAULT_HTML_SNIPPET)
+                            || codeBodyValue.equals(DEFAULT_JS_SNIPPET);
                     int idx = CodeSyntaxHighlighter.LANGUAGES.indexOf(codeLanguage);
                     codeLanguage = CodeSyntaxHighlighter.LANGUAGES.get((idx + 1) % CodeSyntaxHighlighter.LANGUAGES.size());
                     b.setMessage(Component.literal("Lang: " + codeLanguage.toUpperCase(Locale.ROOT)));
+                    if (wasDefault) {
+                        if (codeLanguage.equals("php")) codeBodyValue = DEFAULT_PHP_SNIPPET;
+                        else if (codeLanguage.equals("html")) codeBodyValue = DEFAULT_HTML_SNIPPET;
+                        else if (codeLanguage.equals("js")) codeBodyValue = DEFAULT_JS_SNIPPET;
+                        if (this.codeEditBox != null) this.codeEditBox.setValue(codeBodyValue);
+                    }
+                    if (this.testRunCodeButton != null) {
+                        this.testRunCodeButton.active = HtmlBookEngine.isExecutableLanguage(codeLanguage);
+                    }
                 }).bounds(x + w - 116, panelY + 75, 74, 20).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("Clear"), b -> {
@@ -299,7 +326,7 @@ public class MangaCreatorScreen extends Screen {
         this.codeEditBox = MultiLineEditBox.builder()
                 .setX(x)
                 .setY(editorY)
-                .setPlaceholder(Component.literal("Write or paste PHP / code here (or drag & drop a .php file)..."))
+                .setPlaceholder(Component.literal("Write or paste PHP / HTML / JS code (or drag & drop a file)..."))
                 .build(this.font, w, editorH, Component.literal("Code Editor"));
         this.codeEditBox.setCharacterLimit(65536);
         this.codeEditBox.setValue(this.codeBodyValue);
@@ -313,8 +340,19 @@ public class MangaCreatorScreen extends Screen {
         this.writeCodeButton = this.addRenderableWidget(Button.builder(
                 Component.literal(btnLabel),
                 b -> startCodeBookCreation()
-        ).bounds(x, actionY, 154, 20).build());
+        ).bounds(x, actionY, 144, 20).build());
         this.writeCodeButton.active = !converting;
+
+        this.testRunCodeButton = this.addRenderableWidget(Button.builder(
+                Component.literal("Test Run"),
+                b -> {
+                    String currentCode = (codeEditBox != null) ? codeEditBox.getValue() : codeBodyValue;
+                    this.codeBodyValue = currentCode;
+                    String t = codeTitleValue.isBlank() ? (codeLanguage.toUpperCase(Locale.ROOT) + " Preview") : codeTitleValue.trim();
+                    this.minecraft.gui.setScreen(new CodeBookReaderScreen(t, codeLanguage, currentCode, this));
+                }
+        ).bounds(x + 148, actionY, 68, 20).build());
+        this.testRunCodeButton.active = HtmlBookEngine.isExecutableLanguage(codeLanguage);
     }
 
     private Component getConvertButtonLabel() {

@@ -74,7 +74,7 @@ jobs:
 
             ### What's New in v2
             - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 250 MB for VIP players, manageable via `/magbookvip` on Paper or `magbook-vip` on the Cloud VPS)
-            - **In-Game Code Editor (PHP & more):** Write, paste, or drag-and-drop PHP, Java, Python, JS, HTML, CSS, SQL, JSON, C++, or Text — modded players get a dark syntax-highlighted IDE reader with Copy/Edit, while **unmodded vanilla players can still read every line of code** inside the book
+            - **In-Game Code Editor & Live PHP / HTML / JS Execution:** Write, paste, or drag-and-drop PHP, HTML, JS, Java, Python, CSS, SQL, JSON, C++, or Text — click **Run** (or **Test Run**) to execute sandboxed PHP (`<?php ... ?>`, `mc_player()`, `mc_pos()`), styled HTML/CSS, and interactive JS (`<button onclick="...">`, `document.getElementById`, `console.log`, `alert`) right inside the book, while **unmodded vanilla players still read every line of code**!
             - **Multi-Book Anti-Spam Fix & Cancel Button:** Increased signing cooldown to 2.6s to eliminate `"Book edited too quickly!"` errors on multi-volume books, plus a dedicated **Cancel** button to abort conversions, uploads, or signing anytime
             - **In-Book Download Link:** Books point players directly to `https://github.com/OnekkYt/mag-book`
 

@@ -9,9 +9,10 @@ Automatically turns **MP4 videos**, **code files (PHP, Java, Python, etc.)**, **
   - Drag & drop any `.mp4` onto the Minecraft window to play video + audio inside a custom in-game player (`Play/Pause`, `Restart`, `Loop`, `Mute`, clickable seekbar).
   - **Upload size limits:** **20 MB** for normal players, **250 MB** for VIP players.
   - Pre-configured VIP list (`lubieloki`, `AdamMickiewicz`, `Onekk_`, `Empik`, `bzimienny`, `Ertiii21`) + server-side management via **`/magbookvip add|remove|list <player>`** (Paper) or **`magbook-vip add|remove|list <player>`** (Cloud VPS).
-- **In-Game Code Editor (PHP & More)**:
-  - Built-in multi-line **Code Editor** tab supporting **PHP** (default), Java, Python, JS, HTML, CSS, SQL, JSON, C++, and Text — type, paste, or drag-and-drop source files directly onto Minecraft.
-  - Modded players open a dark IDE-style syntax-highlighted viewer with line numbers, **Copy Code**, and **Edit Copy**.
+- **In-Game Code Editor & Live PHP / HTML / JS Runner**:
+  - Built-in multi-line **Code Editor** tab supporting **PHP** (default), **HTML**, **JavaScript**, Java, Python, CSS, SQL, JSON, C++, and Text — type, paste, or drag-and-drop source files directly onto Minecraft.
+  - **Execute PHP, HTML/CSS & JS live inside books:** Click **Run** (or **Test Run** in the editor) to run sandboxed PHP (`<?php ... ?>`, `<?= ?>`, `mc_player()`, `mc_pos()`), interactive HTML/CSS (`<h1>`, cards, colors, `<style>`), and live JavaScript (`console.log`, `alert`, `document.getElementById`, clickable `<button onclick="...">`) with zero OS/file/network risk and infinite-loop protection.
+  - Modded players open a dark IDE-style syntax-highlighted viewer with line numbers, **Run / View Code**, **Copy**, and **Edit Copy**.
   - **Players without the mod** can still read every line of code cleanly inside the vanilla Written Book (with parchment syntax coloring on Paper/Fabric servers).
 - **Full-Resolution HD Book Reader** (Fabric 26.2 client mod, Java 25):
   - Single-page & Two-Page Book Spread layouts (`S`), RTL/LTR reading order (`R`), Parchment/Dark themes (`T`), zoom & pan.
