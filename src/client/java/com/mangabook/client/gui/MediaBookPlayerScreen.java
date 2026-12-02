@@ -5,6 +5,9 @@ import com.mangabook.client.CloudBackendClient;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.converter.BookStorage;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -187,7 +190,16 @@ public class MediaBookPlayerScreen extends Screen {
                             MangaBookMod.MOD_ID,
                             "dynamic/video_" + safeId
                     );
-                    this.frameTexture = new DynamicTexture(() -> frameTextureId.toString(), frameImage);
+                    this.frameTexture = new DynamicTexture(() -> frameTextureId.toString(), frameImage) {
+                        {
+                            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                        }
+
+                        @Override
+                        public GpuSampler getSampler() {
+                            return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                        }
+                    };
                     Minecraft.getInstance().getTextureManager().register(frameTextureId, frameTexture);
 
                     startDecoderThread();

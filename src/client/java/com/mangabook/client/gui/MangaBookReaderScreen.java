@@ -230,7 +230,7 @@ public class MangaBookReaderScreen extends Screen {
     }
 
     private void adjustZoom(float delta) {
-        this.zoom = Math.max(1.0f, Math.min(3.5f, this.zoom + delta));
+        this.zoom = Math.max(1.0f, Math.min(5.0f, this.zoom + delta));
         if (this.zoom <= 1.01f) {
             this.zoom = 1.0f;
             this.panX = 0.0f;
@@ -287,8 +287,8 @@ public class MangaBookReaderScreen extends Screen {
         graphics.fill(0, footerTop, this.width, this.height, barBg);
         graphics.fill(0, footerTop, this.width, footerTop + 1, barBorder);
 
-        int marginX = 16;
-        int marginY = 10;
+        int marginX = 8;
+        int marginY = 6;
         viewX0 = marginX;
         viewY0 = HEADER_HEIGHT + marginY;
         viewX1 = this.width - marginX;
@@ -357,9 +357,9 @@ public class MangaBookReaderScreen extends Screen {
         double rightAspect = (rightTex != null && rightTex.height() > 0) ? (double) rightTex.width() / rightTex.height() : leftAspect;
         double pageAspect = (leftAspect + rightAspect) * 0.5;
 
-        int spineGap = darkTheme ? 2 : 6;
-        int padX = darkTheme ? 8 : 24;
-        int padY = darkTheme ? 6 : 18;
+        int spineGap = darkTheme ? 2 : 5;
+        int padX = darkTheme ? 6 : 16;
+        int padY = darkTheme ? 4 : 10;
 
         int maxSpreadW = Math.max(40, areaW - padX);
         int maxSpreadH = Math.max(40, areaH - padY);
@@ -524,7 +524,12 @@ public class MangaBookReaderScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (this.minecraft.hasControlDown()) {
-            adjustZoom(scrollY > 0 ? 0.2f : -0.2f);
+            adjustZoom(scrollY > 0 ? 0.25f : -0.25f);
+            return true;
+        }
+        // When zoomed in, scroll vertically through the page like a real PDF reader!
+        if (zoom > 1.01f) {
+            panY -= (float) (scrollY * 0.09f / zoom);
             return true;
         }
         if (scrollY < 0) {
@@ -546,6 +551,18 @@ public class MangaBookReaderScreen extends Screen {
         double my = event.y();
         if (my > HEADER_HEIGHT && my < this.height - FOOTER_HEIGHT) {
             if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (isDoubleClick) {
+                    if (zoom > 1.05f) {
+                        resetZoom();
+                    } else {
+                        this.zoom = 2.0f;
+                        // Focus near clicked region
+                        float relY = (float) ((my - viewY0) / Math.max(1.0, viewY1 - viewY0)) - 0.5f;
+                        this.panY = relY * 0.5f;
+                        updateButtonStates();
+                    }
+                    return true;
+                }
                 if (zoom > 1.01f) {
                     draggingPan = true;
                     lastDragX = mx;

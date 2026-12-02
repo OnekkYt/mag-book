@@ -218,22 +218,36 @@ public final class MangaConverter {
             }
 
             PDFRenderer renderer = new PDFRenderer(document);
-            float targetH = Math.max(256, Math.min(2048, options.maxPageHeight()));
+            renderer.setSubsamplingAllowed(false);
+            // Render PDFs at high resolution (~2400px / 200-300 DPI) so even small book text & footnotes are crisp!
+            int pdfMaxH = Math.max(ConversionOptions.DEFAULT_PDF_PAGE_HEIGHT, options.maxPageHeight());
+            float targetH = Math.max(1200, Math.min(2800, pdfMaxH));
+            ConversionOptions pdfOpts = new ConversionOptions(
+                    options.title(),
+                    options.author(),
+                    options.rightToLeft(),
+                    options.twoPageSpread(),
+                    options.autoSplitTallStrips(),
+                    options.autoSplitDoubleSpreads(),
+                    false, // PDF uses smart whitespace trimming below
+                    pdfMaxH
+            );
 
             for (int i = 0; i < totalPdfPages; i++) {
                 if (cancelFlag != null && cancelFlag.get()) {
                     throw new CancelledException();
                 }
                 if (listener != null) {
-                    listener.onProgress(i, totalPdfPages, "Rendering PDF page " + (i + 1) + "/" + totalPdfPages);
+                    listener.onProgress(i, totalPdfPages, "Rendering HD PDF page " + (i + 1) + "/" + totalPdfPages);
                 }
                 PDPage pdPage = document.getPage(i);
                 PDRectangle box = pdPage.getCropBox();
                 float pageHeightPt = (box != null && box.getHeight() > 0) ? box.getHeight() : 792f;
-                float dpi = Math.max(96f, Math.min(220f, (targetH / pageHeightPt) * 72f));
+                float dpi = Math.max(180f, Math.min(300f, (targetH / pageHeightPt) * 72f));
 
                 BufferedImage rendered = renderer.renderImageWithDPI(i, dpi, ImageType.RGB);
-                outputPageIndex = writeProcessedPages(rendered, options, bookId, outputPageIndex);
+                rendered = trimPdfWhitespace(rendered);
+                outputPageIndex = writeProcessedPages(rendered, pdfOpts, bookId, outputPageIndex);
             }
         } catch (InvalidPasswordException e) {
             BookStorage.deleteBook(bookId);
@@ -507,8 +521,67 @@ public final class MangaConverter {
         return dr + dg + db < 28;
     }
 
+    /**
+     * Smart PDF margin trimmer: removes excessive empty white margins (often 30-40% of A4 book PDFs)
+     * while keeping a clean ~3% reading border so text appears much larger and clearer on screen.
+     */
+    private static BufferedImage trimPdfWhitespace(BufferedImage img) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        if (w < 120 || h < 120) return img;
+
+        // Only trim light/white-paper PDF pages
+        int corner = img.getRGB(4, 4);
+        int cr = (corner >> 16) & 0xFF;
+        int cg = (corner >> 8) & 0xFF;
+        int cb = corner & 0xFF;
+        if (cr < 230 || cg < 230 || cb < 230) {
+            return img;
+        }
+
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        // Scan with step=2 for speed (at 2400px, 2px stride still catches every single text glyph!)
+        for (int y = 0; y < h; y += 2) {
+            for (int x = 0; x < w; x += 2) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (r < 242 || g < 242 || b < 242) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+
+        // Blank page or tiny sparse title-only page -> don't over-zoom
+        if (maxX <= minX || maxY <= minY) return img;
+        int contentW = maxX - minX;
+        int contentH = maxY - minY;
+        if (contentW < w * 0.30 || contentH < h * 0.25) {
+            return img;
+        }
+
+        int padX = Math.max(24, w / 28);
+        int padY = Math.max(28, h / 28);
+        int cropX0 = Math.max(0, minX - padX);
+        int cropY0 = Math.max(0, minY - padY);
+        int cropX1 = Math.min(w - 1, maxX + padX);
+        int cropY1 = Math.min(h - 1, maxY + padY);
+
+        int newW = cropX1 - cropX0 + 1;
+        int newH = cropY1 - cropY0 + 1;
+        // Only crop if we actually save noticeable wasted space
+        if (newW >= w * 0.94 && newH >= h * 0.94) {
+            return img;
+        }
+        return copySubimage(img, cropX0, cropY0, newW, newH);
+    }
+
     private static BufferedImage scaleIfNeeded(BufferedImage src, int maxHeight) {
-        int maxH = Math.max(256, Math.min(2048, maxHeight));
+        int maxH = Math.max(256, Math.min(2800, maxHeight));
         int maxW = maxH;
         int w = src.getWidth();
         int h = src.getHeight();

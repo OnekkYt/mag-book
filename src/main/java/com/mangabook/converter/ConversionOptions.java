@@ -10,7 +10,8 @@ public record ConversionOptions(
         boolean trimMargins,
         int maxPageHeight
 ) {
-    public static final int DEFAULT_MAX_PAGE_HEIGHT = 1024;
+    public static final int DEFAULT_MAX_PAGE_HEIGHT = 1800;
+    public static final int DEFAULT_PDF_PAGE_HEIGHT = 2400;
 
     public static ConversionOptions defaults(String title, String author) {
         return new ConversionOptions(

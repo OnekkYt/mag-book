@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class PageChunkAssembler {
     public static final int CHUNK_SIZE = 24 * 1024; // 24 KB per packet
-    public static final int MAX_CHUNKS = 200;       // Up to ~4.8 MB per page
+    public static final int MAX_CHUNKS = 400;       // Up to ~9.6 MB per page
     private static final long STALE_MS = 60_000L;
 
     private final Map<String, PartialPage> pending = new ConcurrentHashMap<>();

@@ -33,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class ModNetworking {
-    public static final int MAX_PAGE_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_PAGE_BYTES = 8 * 1024 * 1024;
     public static final int MAX_CODE_BYTES = 512 * 1024;
     public static final int SERVER_MODE_FABRIC = 1;
     public static final int SERVER_MODE_PAPER = 2;

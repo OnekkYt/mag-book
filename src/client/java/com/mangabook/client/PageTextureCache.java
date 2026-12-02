@@ -5,6 +5,9 @@ import com.mangabook.converter.BookStorage;
 import com.mangabook.network.ModNetworking;
 import com.mangabook.network.PageChunkAssembler;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -188,7 +191,17 @@ public final class PageTextureCache {
 
             Minecraft.getInstance().execute(() -> {
                 try {
-                    DynamicTexture dynTex = new DynamicTexture(() -> texId.toString(), image);
+                    // Use LINEAR GPU texture filtering instead of NEAREST so downscaled PDF/manga text is smooth & legible!
+                    DynamicTexture dynTex = new DynamicTexture(() -> texId.toString(), image) {
+                        {
+                            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                        }
+
+                        @Override
+                        public GpuSampler getSampler() {
+                            return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                        }
+                    };
                     Minecraft.getInstance().getTextureManager().register(texId, dynTex);
 
                     LoadedPage prev = CACHE.put(key, new LoadedPage(texId, dynTex, width, height));

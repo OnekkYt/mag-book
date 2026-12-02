@@ -18,8 +18,8 @@ public final class ProtocolCodec {
     public static final String TYPE_CODE = "CODE";
 
     public static final int CHUNK_SIZE = 24 * 1024; // 24 KB <= 32 KB Paper plugin message limit
-    public static final int MAX_CHUNKS = 200;
-    public static final int MAX_PAGE_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_CHUNKS = 400;
+    public static final int MAX_PAGE_BYTES = 8 * 1024 * 1024;
     public static final int MAX_CODE_BYTES = 512 * 1024;
     private static final long STALE_MS = 60_000L;
 
