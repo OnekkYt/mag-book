@@ -1,4 +1,4 @@
-name: Build & Release Mag Book (Fabric + Paper)
+name: Build & Release Mag Book (Fabric)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.1)'
+        description: 'Release tag name (e.g. v2.1.2)'
         required: true
-        default: 'v1.0.1'
+        default: 'v2.1.2'
 
 permissions:
   contents: write
@@ -29,23 +29,16 @@ jobs:
           java-version: '25'
           cache: 'gradle'
 
-      - name: Make Gradle wrappers executable
-        run: |
-          chmod +x ./gradlew
-          chmod +x ./paper-plugin/gradlew
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
 
       - name: Build Mag Book Fabric 26.2 Mod
-        run: ./gradlew build --no-daemon
-
-      - name: Build Mag Book Paper 26.2 Plugin
-        working-directory: paper-plugin
         run: ./gradlew build --no-daemon
 
       - name: Collect release artifacts
         run: |
           mkdir -p release-artifacts
           find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
-          find paper-plugin/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' -exec cp {} release-artifacts/ \;
           ls -lh release-artifacts/
 
       - name: Determine release tag
@@ -61,7 +54,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: Mag Book ${{ steps.tag.outputs.name }} (MC 26.2 — Fabric & Paper)
+          name: Mag Book ${{ steps.tag.outputs.name }} (MC 26.2 — Fabric)
           generate_release_notes: true
           body: |
             ## Mag Book ${{ steps.tag.outputs.name }} — Minecraft 26.2
@@ -70,11 +63,11 @@ jobs:
 
             ### Downloads
             - **`mag-book-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)
-            - **`mag-book-paper-*.jar`** — **Paper 26.2 Companion Plugin** (adds HD syncing, Survival Blank Mag Book crafting/cloning, `/magbookvip` VIP management, syntax-colored vanilla Code Books, and Dynamic Bitmap-Font Resource Pack)
 
             ### What's New in v2
-            - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 250 MB for VIP players, manageable via `/magbookvip` on Paper or `magbook-vip` on the Cloud VPS)
+            - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 250 MB for VIP players)
             - **In-Game Code Editor & Live PHP / HTML / JS Execution:** Write, paste, or drag-and-drop PHP, HTML, JS, Java, Python, CSS, SQL, JSON, C++, or Text — click **Run** (or **Test Run**) to execute sandboxed PHP (`<?php ... ?>`, `mc_player()`, `mc_pos()`), styled HTML/CSS, and interactive JS (`<button onclick="...">`, `document.getElementById`, `console.log`, `alert`) right inside the book, while **unmodded vanilla players still read every line of code**!
+            - **High-DPI PDF Reading:** 2400px PDF rendering, automatic whitespace trimming, `LINEAR` GPU texture filtering, and up to 500% zoom
             - **Multi-Book Anti-Spam Fix & Cancel Button:** Increased signing cooldown to 2.6s to eliminate `"Book edited too quickly!"` errors on multi-volume books, plus a dedicated **Cancel** button to abort conversions, uploads, or signing anytime
             - **In-Book Download Link:** Books point players directly to `https://github.com/OnekkYt/mag-book`
 
