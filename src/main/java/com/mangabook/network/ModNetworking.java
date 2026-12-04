@@ -57,10 +57,12 @@ public final class ModNetworking {
         PayloadTypeRegistry.serverboundPlay().register(UploadPageChunkPayload.TYPE, UploadPageChunkPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UploadCodeChunkPayload.TYPE, UploadCodeChunkPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RequestPageImagePayload.TYPE, RequestPageImagePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(BookActionPayload.TYPE, BookActionPayload.STREAM_CODEC);
 
         PayloadTypeRegistry.clientboundPlay().register(ServerHelloPayload.TYPE, ServerHelloPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(OpenBookPayload.TYPE, OpenBookPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SendPageChunkPayload.TYPE, SendPageChunkPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(BookActionResultPayload.TYPE, BookActionResultPayload.STREAM_CODEC);
 
         // Fabric-only vanilla WrittenBook item transfer
         PayloadTypeRegistry.serverboundPlay().registerLarge(
@@ -518,6 +520,80 @@ public final class ModNetworking {
                 ByteBufCodecs.VAR_INT.encode(buf, value.chunkIndex());
                 ByteBufCodecs.VAR_INT.encode(buf, value.totalChunks());
                 ByteBufCodecs.BYTE_ARRAY.encode(buf, value.data());
+            }
+        };
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public static final int ACTION_TYPE_GIVE = 0;
+    public static final int ACTION_TYPE_COMMAND = 1;
+
+    public record BookActionPayload(
+            int requestId,
+            String bookId,
+            int actionType,
+            String target,
+            int amount,
+            boolean logToConsole
+    ) implements CustomPacketPayload {
+        public static final Type<BookActionPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "book_action_v2"));
+
+        public static final StreamCodec<ByteBuf, BookActionPayload> STREAM_CODEC = new StreamCodec<>() {
+            @Override
+            public BookActionPayload decode(ByteBuf buf) {
+                int reqId = ByteBufCodecs.VAR_INT.decode(buf);
+                String id = ByteBufCodecs.STRING_UTF8.decode(buf);
+                int type = ByteBufCodecs.VAR_INT.decode(buf);
+                String target = ByteBufCodecs.STRING_UTF8.decode(buf);
+                int amt = ByteBufCodecs.VAR_INT.decode(buf);
+                boolean log = ByteBufCodecs.BOOL.decode(buf);
+                return new BookActionPayload(reqId, id, type, target, amt, log);
+            }
+
+            @Override
+            public void encode(ByteBuf buf, BookActionPayload value) {
+                ByteBufCodecs.VAR_INT.encode(buf, value.requestId());
+                ByteBufCodecs.STRING_UTF8.encode(buf, value.bookId() == null ? "" : value.bookId());
+                ByteBufCodecs.VAR_INT.encode(buf, value.actionType());
+                ByteBufCodecs.STRING_UTF8.encode(buf, value.target() == null ? "" : value.target());
+                ByteBufCodecs.VAR_INT.encode(buf, value.amount());
+                ByteBufCodecs.BOOL.encode(buf, value.logToConsole());
+            }
+        };
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record BookActionResultPayload(
+            int requestId,
+            boolean ok,
+            String output
+    ) implements CustomPacketPayload {
+        public static final Type<BookActionResultPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath(MangaBookMod.MOD_ID, "book_action_result_v2"));
+
+        public static final StreamCodec<ByteBuf, BookActionResultPayload> STREAM_CODEC = new StreamCodec<>() {
+            @Override
+            public BookActionResultPayload decode(ByteBuf buf) {
+                int reqId = ByteBufCodecs.VAR_INT.decode(buf);
+                boolean ok = ByteBufCodecs.BOOL.decode(buf);
+                String out = ByteBufCodecs.STRING_UTF8.decode(buf);
+                return new BookActionResultPayload(reqId, ok, out);
+            }
+
+            @Override
+            public void encode(ByteBuf buf, BookActionResultPayload value) {
+                ByteBufCodecs.VAR_INT.encode(buf, value.requestId());
+                ByteBufCodecs.BOOL.encode(buf, value.ok());
+                ByteBufCodecs.STRING_UTF8.encode(buf, value.output() == null ? "" : value.output());
             }
         };
 

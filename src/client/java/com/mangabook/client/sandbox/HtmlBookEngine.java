@@ -30,11 +30,11 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
             "(?is)<script[^>]*>(.*?)</script>"
     );
     private static final Pattern HTML_DETECT_PATTERN = Pattern.compile(
-            "(?i)<\\s*(html|body|head|h[1-6]|p|div|span|b|strong|i|em|u|br|hr|ul|ol|li|button|a|table|tr|td|th|pre|code|style|script|center|blockquote|section|header|footer)\\b"
+            "(?i)<\\s*(html|body|head|h[1-6]|p|div|span|b|strong|i|em|u|br|hr|ul|ol|li|button|input|a|table|tr|td|th|pre|code|style|script|center|blockquote|section|header|footer)\\b"
     );
 
     public enum BlockKind {
-        HEADING1, HEADING2, HEADING3, TEXT, CODE_PRE, BUTTON, RULE, LIST_ITEM, LINK
+        HEADING1, HEADING2, HEADING3, TEXT, CODE_PRE, BUTTON, INPUT, RULE, LIST_ITEM, LINK
     }
 
     public static final class DomElement implements JsSandboxInterpreter.DomElementHandle {
@@ -47,6 +47,7 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
         public final Map<String, String> styles = new LinkedHashMap<>();
         public String text;
         public String value;
+        public String placeholder = "";
         public boolean bold;
         public boolean centered;
 
@@ -98,6 +99,14 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
         }
     }
 
+    public interface McGiveHandler {
+        void onGive(String material, int amount, String customName);
+    }
+
+    public interface McCommandHandler {
+        void onCommand(String command, boolean logToConsole, Object callbackFn);
+    }
+
     private final String language;
     private final JsSandboxInterpreter js;
     private final List<DomElement> elements = new ArrayList<>();
@@ -106,6 +115,8 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
     private final List<String> plainOutputLines = new ArrayList<>();
     private final List<String> errors = new ArrayList<>();
     private String lastAlert = "";
+    private McGiveHandler mcGiveHandler = null;
+    private McCommandHandler mcCommandHandler = null;
     private int bodyBgColor = 0xFF0F141E;
     private int bodyTextColor = 0xFFE6EDF3;
     private boolean hasHtmlView = false;
@@ -122,8 +133,20 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
     }
 
     public static HtmlBookEngine run(String language, String source, PhpSandboxInterpreter.RuntimeContext mcCtx) {
+        return run(language, source, mcCtx, null, null);
+    }
+
+    public static HtmlBookEngine run(
+            String language,
+            String source,
+            PhpSandboxInterpreter.RuntimeContext mcCtx,
+            McGiveHandler giveHandler,
+            McCommandHandler cmdHandler
+    ) {
         String lang = (language == null || language.isBlank()) ? "php" : language.toLowerCase(Locale.ROOT);
         HtmlBookEngine engine = new HtmlBookEngine(lang, mcCtx);
+        engine.mcGiveHandler = giveHandler;
+        engine.mcCommandHandler = cmdHandler;
         String code = source == null ? "" : source;
 
         if (lang.equals("php")) {
@@ -241,6 +264,39 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
             if (tag.equals("hr")) {
                 flushElement(buf, activeBlockTag, activeId, activeClass, activeOnclick, activeHref, activeInlineStyles, inBold, inCenter);
                 elements.add(new DomElement("hr", "", "", BlockKind.RULE, "", "", ""));
+                continue;
+            }
+            if (tag.equals("input")) {
+                if (!closing) {
+                    flushElement(buf, activeBlockTag, activeId, activeClass, activeOnclick, activeHref, activeInlineStyles, inBold, inCenter);
+                    String inId = attrs.getOrDefault("id", "");
+                    String inClass = attrs.getOrDefault("class", "");
+                    String inVal = decodeHtmlEntities(attrs.getOrDefault("value", ""));
+                    String inPh = decodeHtmlEntities(attrs.getOrDefault("placeholder", "Type here..."));
+                    DomElement inputEl = new DomElement("input", inId, inClass, BlockKind.INPUT, inVal, "", "");
+                    inputEl.value = inVal;
+                    inputEl.placeholder = inPh;
+                    inputEl.centered = inCenter;
+                    applyRule(inputEl.styles, cssRules.get("input"));
+                    if (!inClass.isEmpty()) {
+                        for (String cls : inClass.split("\\s+")) {
+                            applyRule(inputEl.styles, cssRules.get("." + cls));
+                        }
+                    }
+                    if (!inId.isEmpty()) {
+                        applyRule(inputEl.styles, cssRules.get("#" + inId));
+                    }
+                    applyRule(inputEl.styles, parseInlineStyle(attrs.get("style")));
+                    Map<String, String> bRule = cssRules.get("body");
+                    if ("center".equalsIgnoreCase(inputEl.styles.get("text-align"))
+                            || (bRule != null && "center".equalsIgnoreCase(bRule.get("text-align")))) {
+                        inputEl.centered = true;
+                    }
+                    elements.add(inputEl);
+                    if (!inId.isEmpty()) {
+                        elementsById.put(inId, inputEl);
+                    }
+                }
                 continue;
             }
             if (tag.equals("b") || tag.equals("strong")) {
@@ -513,6 +569,32 @@ public final class HtmlBookEngine implements JsSandboxInterpreter.DomBridge {
     @Override
     public void onAlert(String message) {
         this.lastAlert = message == null ? "" : message;
+    }
+
+    public void setMcGiveHandler(McGiveHandler handler) {
+        this.mcGiveHandler = handler;
+    }
+
+    public void setMcCommandHandler(McCommandHandler handler) {
+        this.mcCommandHandler = handler;
+    }
+
+    @Override
+    public void onMcGive(String material, int amount, String customName) {
+        if (mcGiveHandler != null) {
+            mcGiveHandler.onGive(material, amount, customName);
+        }
+    }
+
+    @Override
+    public void onMcCommand(String command, boolean logToConsole, Object callbackFn) {
+        if (mcCommandHandler != null) {
+            mcCommandHandler.onCommand(command, logToConsole, callbackFn);
+        }
+    }
+
+    public void deliverCommandResult(Object callbackFn, boolean ok, String output) {
+        js.deliverCommandResult(callbackFn, ok, output);
     }
 
     public boolean triggerElementClick(DomElement el) {

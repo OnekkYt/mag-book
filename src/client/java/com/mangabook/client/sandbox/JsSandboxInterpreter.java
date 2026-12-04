@@ -25,6 +25,10 @@ public final class JsSandboxInterpreter {
         DomElementHandle getElementById(String id);
         void documentWrite(String html);
         void onAlert(String message);
+        default void onMcGive(String material, int amount, String customName) {
+        }
+        default void onMcCommand(String command, boolean logToConsole, Object callbackFn) {
+        }
     }
 
     public interface DomElementHandle {
@@ -41,6 +45,7 @@ public final class JsSandboxInterpreter {
 
     private final List<ConsoleEntry> consoleLogs = new ArrayList<>();
     private final Map<String, Object> globals = new LinkedHashMap<>();
+    private final Map<String, Object> mcObject = new LinkedHashMap<>();
     private final Map<String, UserFn> functions = new LinkedHashMap<>();
     private final Random random = new Random();
     private DomBridge domBridge;
@@ -57,14 +62,17 @@ public final class JsSandboxInterpreter {
         this.domBridge = domBridge;
         PhpSandboxInterpreter.RuntimeContext safe = mcCtx == null
                 ? PhpSandboxInterpreter.RuntimeContext.fallback() : mcCtx;
-        Map<String, Object> mcObj = new LinkedHashMap<>();
-        mcObj.put("player", safe.playerName());
-        mcObj.put("x", (double) safe.x());
-        mcObj.put("y", (double) safe.y());
-        mcObj.put("z", (double) safe.z());
-        mcObj.put("dimension", safe.dimension());
-        globals.put("minecraft", mcObj);
-        globals.put("mc", mcObj);
+        mcObject.put("player", safe.playerName());
+        mcObject.put("x", (double) safe.x());
+        mcObject.put("y", (double) safe.y());
+        mcObject.put("z", (double) safe.z());
+        mcObject.put("dimension", safe.dimension());
+        mcObject.put("give", (BuiltinMethod) this::invokeMcGive);
+        mcObject.put("r", (BuiltinMethod) this::invokeMcCommand);
+        mcObject.put("lastOutput", "");
+        mcObject.put("lastOk", Boolean.FALSE);
+        globals.put("minecraft", mcObject);
+        globals.put("mc", mcObject);
         globals.put("console", "BUILTIN_CONSOLE");
         globals.put("document", "BUILTIN_DOCUMENT");
         globals.put("Math", "BUILTIN_MATH");
@@ -786,6 +794,9 @@ public final class JsSandboxInterpreter {
                     if (domBridge != null) domBridge.onAlert(msg);
                     return null;
                 };
+                case "mc_give", "give" -> (BuiltinMethod) this::invokeMcGive;
+                case "mc_r" -> (BuiltinMethod) this::invokeMcCommand;
+                case "function" -> parseAnonymousFunctionExpr();
                 case "parseInt" -> (BuiltinMethod) args -> args.isEmpty() ? Double.NaN : (double) ((long) toDouble(args.get(0)));
                 case "parseFloat", "Number" -> (BuiltinMethod) args -> args.isEmpty() ? 0.0 : toDouble(args.get(0));
                 case "String" -> (BuiltinMethod) args -> args.isEmpty() ? "" : jsToString(args.get(0));
@@ -795,6 +806,93 @@ public final class JsSandboxInterpreter {
         }
         next();
         return null;
+    }
+
+    private Object invokeMcGive(List<Object> args) {
+        if (args == null || args.isEmpty()) return null;
+        String material = jsToString(args.get(0)).trim();
+        if (material.isEmpty()) return null;
+        int amount = args.size() >= 2 ? Math.max(1, (int) Math.round(toDouble(args.get(1)))) : 1;
+        String customName = args.size() >= 3 ? jsToString(args.get(2)).trim() : "";
+        if (domBridge != null) {
+            domBridge.onMcGive(material, amount, customName);
+        }
+        return Boolean.TRUE;
+    }
+
+    /**
+     * mc.r("command")
+     * mc.r("command", true)                   -> also logs to server console
+     * mc.r("command", function(out, ok) {})   -> receives captured command output in JS
+     * mc.r("command", true, function(out) {}) -> logs to server console AND returns output to JS
+     */
+    private Object invokeMcCommand(List<Object> args) {
+        if (args == null || args.isEmpty()) return null;
+        String command = jsToString(args.get(0)).trim();
+        if (command.isEmpty()) return null;
+        boolean logToConsole = false;
+        Object callback = null;
+        for (int i = 1; i < args.size(); i++) {
+            Object a = args.get(i);
+            if (a instanceof Boolean b) {
+                logToConsole = b;
+            } else if (a instanceof UserFn || a instanceof BuiltinMethod) {
+                callback = a;
+            }
+        }
+        if (domBridge != null) {
+            domBridge.onMcCommand(command, logToConsole, callback);
+        }
+        return Boolean.TRUE;
+    }
+
+    private UserFn parseAnonymousFunctionExpr() {
+        // Optional function name before '('
+        if (peek().type == TokType.IDENT) next();
+        expect(TokType.PUNCT, "(");
+        List<String> params = new ArrayList<>();
+        while (!isEof() && !match(TokType.PUNCT, ")")) {
+            params.add(next().text);
+            match(TokType.PUNCT, ",");
+        }
+        expect(TokType.PUNCT, "{");
+        List<Tok> body = new ArrayList<>();
+        int d = 1;
+        while (!isEof() && d > 0) {
+            Tok t = next();
+            if (t.type == TokType.PUNCT && t.text.equals("{")) d++;
+            else if (t.type == TokType.PUNCT && t.text.equals("}")) {
+                d--;
+                if (d == 0) break;
+            }
+            body.add(t);
+        }
+        body.add(new Tok(TokType.EOF, ""));
+        return new UserFn(params, body);
+    }
+
+    public void deliverCommandResult(Object callbackFn, boolean ok, String output) {
+        String safeOut = output == null ? "" : output;
+        mcObject.put("lastOutput", safeOut);
+        mcObject.put("lastOk", ok);
+
+        this.steps = 0;
+        this.callDepth = 0;
+        this.deadlineMs = System.currentTimeMillis() + MAX_TIME_MS;
+        List<Object> cbArgs = List.of(safeOut, ok);
+        try {
+            if (callbackFn instanceof UserFn uf) {
+                callUserFn(uf, cbArgs);
+            } else if (callbackFn instanceof BuiltinMethod bm) {
+                bm.call(cbArgs);
+            }
+            Object globalHandler = globals.get("onMcOutput");
+            if (globalHandler instanceof UserFn guf && globalHandler != callbackFn) {
+                callUserFn(guf, cbArgs);
+            }
+        } catch (RuntimeException re) {
+            consoleLogs.add(new ConsoleEntry("error", "JS Callback Error: " + (re.getMessage() != null ? re.getMessage() : re.getClass().getSimpleName())));
+        }
     }
 
     private String evalTemplate(String raw) {

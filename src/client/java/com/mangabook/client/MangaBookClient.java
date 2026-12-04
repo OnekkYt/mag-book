@@ -75,6 +75,12 @@ public class MangaBookClient implements ClientModInitializer {
             );
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(ModNetworking.BookActionResultPayload.TYPE, (payload, context) -> {
+            context.client().execute(() -> {
+                CodeBookReaderScreen.deliverActionResult(payload.requestId(), payload.ok(), payload.output());
+            });
+        });
+
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             CloudBackendClient.refreshVipInfoAsync();
         });

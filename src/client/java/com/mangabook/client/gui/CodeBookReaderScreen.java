@@ -7,11 +7,14 @@ import com.mangabook.client.sandbox.PhpSandboxInterpreter;
 import com.mangabook.component.MangaBookData;
 import com.mangabook.converter.BookStorage;
 import com.mangabook.converter.CodeSyntaxHighlighter;
+import com.mangabook.network.ModNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.BookViewScreen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -23,19 +26,30 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 
 /**
  * Dark IDE-style syntax-highlighted reader AND live sandboxed runner for Mag Book v2 Code Books.
- * - Supports running PHP, HTML/CSS, and JavaScript directly inside Minecraft books!
- * - Interactive HTML <button onclick="..."> elements update DOM live via JsSandboxInterpreter.
- * - Modded players get syntax colors, Run/Preview, Copy Code, and Edit Copy;
- *   Vanilla players without the mod still read the full code cleanly in the vanilla Written Book!
+ * - Auto-runs HTML/CSS, PHP, and JavaScript directly on open!
+ * - Interactive HTML <button onclick="mc_give(...) / mc.give(...)"> dispatches verified Paper actions.
+ * - Books containing mc.* / mc_* functions hide View Code / Copy / Edit Copy (except for lubieloki).
  */
 public class CodeBookReaderScreen extends Screen {
     private static final int HEADER_HEIGHT = 28;
     private static final int FOOTER_HEIGHT = 34;
     private static final int LINE_HEIGHT = 11;
+    private static final String CODE_VIEW_OWNER = "lubieloki";
+    private static final Pattern MC_FUNCTION_PATTERN = Pattern.compile(
+            "(?i)\\b(?:mc\\.[a-z0-9_]+|mc_[a-z0-9_]+\\s*\\(|minecraft\\.[a-z0-9_]+)"
+    );
+    private static final AtomicInteger NEXT_ACTION_REQ_ID = new AtomicInteger(1);
+    private static volatile CodeBookReaderScreen activeReaderScreen = null;
+
+    private final Map<Integer, Object> pendingActionCallbacks = new ConcurrentHashMap<>();
 
     private final MangaBookData bookData;
     private final ItemStack vanillaBookStack;
@@ -49,6 +63,7 @@ public class CodeBookReaderScreen extends Screen {
 
     private boolean runMode = false;
     private HtmlBookEngine engine = null;
+    private HtmlBookEngine.DomElement focusedInput = null;
     private int scrollLine = 0;
     private int runScrollY = 0;
     private int lastRunContentHeight = 0;
@@ -68,6 +83,7 @@ public class CodeBookReaderScreen extends Screen {
         this.returnScreen = null;
         this.language = (bookData.codeLanguage() == null || bookData.codeLanguage().isBlank())
                 ? "php" : bookData.codeLanguage().toLowerCase(Locale.ROOT);
+        this.runMode = HtmlBookEngine.isExecutableLanguage(this.language);
         loadCodeContent();
     }
 
@@ -87,15 +103,33 @@ public class CodeBookReaderScreen extends Screen {
         }
     }
 
+    private boolean isCodeViewLocked() {
+        if (returnScreen != null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null
+                && CODE_VIEW_OWNER.equalsIgnoreCase(mc.player.getName().getString())) {
+            return false;
+        }
+        return rawCode != null && MC_FUNCTION_PATTERN.matcher(rawCode).find();
+    }
+
     private void loadCodeContent() {
         Optional<BookStorage.CodeDocument> local = BookStorage.loadCode(bookData.bookId());
         if (local.isPresent()) {
             applyCode(local.get().language(), local.get().code());
+            if (HtmlBookEngine.isExecutableLanguage(this.language)) {
+                this.runMode = true;
+                executeCurrentCode();
+            }
             return;
         }
         String fallbackFromVanilla = extractCodeFromVanillaBook(vanillaBookStack);
         if (!fallbackFromVanilla.isBlank()) {
             applyCode(this.language, fallbackFromVanilla);
+            if (HtmlBookEngine.isExecutableLanguage(this.language)) {
+                this.runMode = true;
+                executeCurrentCode();
+            }
         }
         if (CloudBackendClient.isEnabled()) {
             loading = true;
@@ -103,9 +137,15 @@ public class CodeBookReaderScreen extends Screen {
                 loading = false;
                 if (opt.isPresent()) {
                     applyCode(opt.get().language(), opt.get().code());
-                    if (runMode) executeCurrentCode();
+                    if (HtmlBookEngine.isExecutableLanguage(this.language) || isCodeViewLocked()) {
+                        this.runMode = true;
+                        executeCurrentCode();
+                    }
+                    if (this.minecraft != null && this.width > 0) {
+                        this.rebuildWidgets();
+                    }
                 } else if (rawCode.isBlank()) {
-                    statusBanner = "Code not found on cloud yet — click Vanilla to read book pages.";
+                    statusBanner = "Code not found on cloud yet.";
                 }
             }));
         }
@@ -151,30 +191,94 @@ public class CodeBookReaderScreen extends Screen {
         return PhpSandboxInterpreter.RuntimeContext.fallback();
     }
 
+    public static void deliverActionResult(int requestId, boolean ok, String output) {
+        CodeBookReaderScreen screen = activeReaderScreen;
+        if (screen == null || screen.engine == null) return;
+        Object cb = screen.pendingActionCallbacks.remove(requestId);
+        screen.engine.deliverCommandResult(cb, ok, output);
+        if (cb == null && output != null && !output.isBlank()) {
+            String firstLine = output.split("\\R", 2)[0].trim();
+            if (!firstLine.isEmpty()) {
+                screen.statusBanner = firstLine;
+            }
+        }
+    }
+
     private void executeCurrentCode() {
         this.runScrollY = 0;
-        this.engine = HtmlBookEngine.run(this.language, this.rawCode, buildMcContext());
-        this.statusBanner = "Executed " + this.language.toUpperCase(Locale.ROOT) + " in sandbox";
+        this.focusedInput = null;
+        this.pendingActionCallbacks.clear();
+        activeReaderScreen = this;
+
+        HtmlBookEngine.McGiveHandler giveHandler = (material, amount, customName) -> {
+            String safeMat = material.replaceAll("[^a-zA-Z0-9_:-]", "").toLowerCase(Locale.ROOT);
+            int safeAmt = Math.max(1, Math.min(2304, amount));
+            if (safeMat.isEmpty()) return;
+            if (returnScreen != null) {
+                this.statusBanner = "Preview: mc.give(" + safeMat + ", " + safeAmt + ")";
+                return;
+            }
+            if (ClientPlayNetworking.canSend(ModNetworking.BookActionPayload.TYPE)) {
+                int reqId = NEXT_ACTION_REQ_ID.getAndIncrement();
+                ClientPlayNetworking.send(new ModNetworking.BookActionPayload(
+                        reqId, bookData.bookId(), ModNetworking.ACTION_TYPE_GIVE, safeMat, safeAmt, false
+                ));
+                this.statusBanner = "Claimed " + safeAmt + "x " + safeMat + "!";
+            }
+        };
+
+        HtmlBookEngine.McCommandHandler cmdHandler = (command, logToConsole, callbackFn) -> {
+            String clean = command == null ? "" : command.trim();
+            while (clean.startsWith("/")) clean = clean.substring(1).trim();
+            if (clean.isEmpty()) return;
+            if (returnScreen != null) {
+                this.statusBanner = "Preview: mc.r(\"" + clean + "\")";
+                return;
+            }
+            if (ClientPlayNetworking.canSend(ModNetworking.BookActionPayload.TYPE)) {
+                int reqId = NEXT_ACTION_REQ_ID.getAndIncrement();
+                if (callbackFn != null) {
+                    pendingActionCallbacks.put(reqId, callbackFn);
+                }
+                ClientPlayNetworking.send(new ModNetworking.BookActionPayload(
+                        reqId, bookData.bookId(), ModNetworking.ACTION_TYPE_COMMAND, clean, 0, logToConsole
+                ));
+            }
+        };
+
+        this.engine = HtmlBookEngine.run(this.language, this.rawCode, buildMcContext(), giveHandler, cmdHandler);
+        this.statusBanner = "";
         updateRunButtons();
     }
 
     @Override
     protected void init() {
         super.init();
+        boolean codeLocked = isCodeViewLocked();
+        if (codeLocked) {
+            this.runMode = true;
+            if (this.engine == null && !this.rawCode.isBlank()) {
+                executeCurrentCode();
+            }
+        }
         int footerY = this.height - FOOTER_HEIGHT + 7;
 
         int x = 10;
         if (HtmlBookEngine.isExecutableLanguage(language)) {
-            this.runToggleBtn = this.addRenderableWidget(Button.builder(
-                    Component.literal(runMode ? "View Code" : "Run"),
-                    b -> {
-                        runMode = !runMode;
-                        if (runMode && engine == null) {
-                            executeCurrentCode();
-                        }
-                        updateRunButtons();
-                    }).bounds(x, footerY, 64, 20).build());
-            x += 68;
+            if (!codeLocked) {
+                this.runToggleBtn = this.addRenderableWidget(Button.builder(
+                        Component.literal(runMode ? "View Code" : "Run"),
+                        b -> {
+                            runMode = !runMode;
+                            if (runMode && engine == null) {
+                                executeCurrentCode();
+                            }
+                            updateRunButtons();
+                        }).bounds(x, footerY, 64, 20).build());
+                x += 68;
+            } else {
+                this.runToggleBtn = null;
+            }
 
             this.rerunBtn = this.addRenderableWidget(Button.builder(Component.literal("Re-run"), b -> {
                 runMode = true;
@@ -186,26 +290,28 @@ public class CodeBookReaderScreen extends Screen {
             this.rerunBtn = null;
         }
 
-        this.addRenderableWidget(Button.builder(Component.literal("Copy"), b -> {
-            if (!rawCode.isEmpty()) {
-                this.minecraft.keyboardHandler.setClipboard(rawCode);
-                this.statusBanner = "Copied " + rawCode.length() + " chars to clipboard!";
+        if (!codeLocked) {
+            this.addRenderableWidget(Button.builder(Component.literal("Copy"), b -> {
+                if (!rawCode.isEmpty()) {
+                    this.minecraft.keyboardHandler.setClipboard(rawCode);
+                    this.statusBanner = "Copied " + rawCode.length() + " chars to clipboard!";
+                }
+            }).bounds(x, footerY, 44, 20).build());
+            x += 48;
+
+            if (returnScreen == null) {
+                this.addRenderableWidget(Button.builder(Component.literal("Edit Copy"), b -> {
+                    this.minecraft.gui.setScreen(new MangaCreatorScreen(bookData.title(), language, rawCode));
+                }).bounds(x, footerY, 64, 20).build());
+                x += 68;
             }
-        }).bounds(x, footerY, 44, 20).build());
-        x += 48;
 
-        if (returnScreen == null) {
-            this.addRenderableWidget(Button.builder(Component.literal("Edit Copy"), b -> {
-                this.minecraft.gui.setScreen(new MangaCreatorScreen(bookData.title(), language, rawCode));
-            }).bounds(x, footerY, 64, 20).build());
-            x += 68;
-        }
-
-        if (!vanillaBookStack.isEmpty()) {
-            this.addRenderableWidget(Button.builder(Component.literal("Vanilla"), b -> {
-                BookViewScreen.BookAccess access = BookViewScreen.BookAccess.fromItem(vanillaBookStack);
-                this.minecraft.gui.setScreen(new BookViewScreen(access));
-            }).bounds(x, footerY, 52, 20).build());
+            if (!vanillaBookStack.isEmpty()) {
+                this.addRenderableWidget(Button.builder(Component.literal("Vanilla"), b -> {
+                    BookViewScreen.BookAccess access = BookViewScreen.BookAccess.fromItem(vanillaBookStack);
+                    this.minecraft.gui.setScreen(new BookViewScreen(access));
+                }).bounds(x, footerY, 52, 20).build());
+            }
         }
 
         String closeLabel = returnScreen != null ? "Back" : "Close";
@@ -478,6 +584,38 @@ public class CodeBookReaderScreen extends Screen {
         Integer customColor = HtmlBookEngine.parseColor(el.styles.get("color"));
         Integer customBg = HtmlBookEngine.parseColor(el.styles.getOrDefault("background-color", el.styles.get("background")));
 
+        if (el.kind == HtmlBookEngine.BlockKind.INPUT) {
+            int inW = Math.min(maxW, 180);
+            int inH = 20;
+            int ix = el.centered ? (x + (maxW - inW) / 2) : x;
+            int iy = y + 2;
+
+            if (iy >= clipTop - 2 && iy + inH <= clipBottom + 2) {
+                boolean focused = (el == focusedInput);
+                int bg = customBg != null ? customBg : 0xFF0D1117;
+                int border = focused ? 0xFF58A6FF : 0xFF30363D;
+                graphics.fill(ix, iy, ix + inW, iy + inH, bg);
+                graphics.outline(ix, iy, inW, inH, border);
+
+                String val = el.value == null ? "" : el.value;
+                boolean showCursor = focused && ((System.currentTimeMillis() / 500L) % 2L == 0L);
+                if (val.isEmpty() && !focused) {
+                    String ph = el.placeholder == null ? "" : el.placeholder;
+                    graphics.text(this.font, clipToWidth(ph, inW - 10), ix + 5, iy + 6, 0xFF6E7681);
+                } else {
+                    String display = val + (showCursor ? "_" : "");
+                    int fg = customColor != null ? customColor : 0xFFF0F6FC;
+                    graphics.text(this.font, clipToWidth(display, inW - 10), ix + 5, iy + 6, fg);
+                }
+
+                el.hitX0 = ix;
+                el.hitY0 = iy;
+                el.hitX1 = ix + inW;
+                el.hitY1 = iy + inH;
+            }
+            return iy + inH + 6;
+        }
+
         if (el.kind == HtmlBookEngine.BlockKind.BUTTON) {
             String label = el.text.isEmpty() ? "Button" : el.text;
             int btnW = Math.min(maxW, Math.max(58, this.font.width(label) + 18));
@@ -615,19 +753,40 @@ public class CodeBookReaderScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDoubleClick) {
-        if (super.mouseClicked(event, isDoubleClick)) return true;
+        if (super.mouseClicked(event, isDoubleClick)) {
+            focusedInput = null;
+            return true;
+        }
         if (runMode && engine != null && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             double mx = event.x();
             double my = event.y();
             for (HtmlBookEngine.DomElement el : engine.getElements()) {
                 if (el.hitX0 >= 0 && mx >= el.hitX0 && mx <= el.hitX1 && my >= el.hitY0 && my <= el.hitY1) {
+                    if (el.kind == HtmlBookEngine.BlockKind.INPUT) {
+                        focusedInput = el;
+                        return true;
+                    }
+                    focusedInput = null;
                     this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                     engine.triggerElementClick(el);
                     return true;
                 }
             }
+            focusedInput = null;
         }
         return false;
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (runMode && focusedInput != null && event.isAllowedChatCharacter()) {
+            String cur = focusedInput.value == null ? "" : focusedInput.value;
+            if (cur.length() < 64) {
+                focusedInput.setValue(cur + event.codepointAsString());
+            }
+            return true;
+        }
+        return super.charTyped(event);
     }
 
     @Override
@@ -646,6 +805,33 @@ public class CodeBookReaderScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
+        if (runMode && focusedInput != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                focusedInput = null;
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                String cur = focusedInput.value == null ? "" : focusedInput.value;
+                if (!cur.isEmpty()) {
+                    focusedInput.setValue(cur.substring(0, cur.length() - 1));
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                focusedInput = null;
+                if (engine != null) {
+                    for (HtmlBookEngine.DomElement el : engine.getElements()) {
+                        if (el.kind == HtmlBookEngine.BlockKind.BUTTON && el.onclick != null && !el.onclick.isBlank()) {
+                            this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                            engine.triggerElementClick(el);
+                            break;
+                        }
+                    }
+                }
+                return true;
+            }
+            return true;
+        }
         if (runMode) {
             if (key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_S) { runScrollY += 18; return true; }
             if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_W) { runScrollY = Math.max(0, runScrollY - 18); return true; }
@@ -686,6 +872,10 @@ public class CodeBookReaderScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (activeReaderScreen == this) {
+            activeReaderScreen = null;
+        }
+        pendingActionCallbacks.clear();
         if (returnScreen != null) {
             this.minecraft.gui.setScreen(returnScreen);
             return;
