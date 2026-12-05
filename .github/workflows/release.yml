@@ -65,7 +65,7 @@ jobs:
             - **`mag-book-*.jar`** — **Fabric 26.2 Mod** (requires Fabric Loader & Fabric API for 26.2, Java 25; bundles PDFBox for `.pdf` support)
 
             ### What's New in v2
-            - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 250 MB for VIP players)
+            - **MP4 Media Books:** Play `.mp4` videos with synchronized audio inside Minecraft books (20 MB limit for normal players; 1 GB for VIP players)
             - **In-Game Code Editor & Live PHP / HTML / JS Execution:** Write, paste, or drag-and-drop PHP, HTML, JS, Java, Python, CSS, SQL, JSON, C++, or Text — click **Run** (or **Test Run**) to execute sandboxed PHP (`<?php ... ?>`, `mc_player()`, `mc_pos()`), styled HTML/CSS, and interactive JS (`<button onclick="...">`, `document.getElementById`, `console.log`, `alert`) right inside the book, while **unmodded vanilla players still read every line of code**!
             - **High-DPI PDF Reading:** 2400px PDF rendering, automatic whitespace trimming, `LINEAR` GPU texture filtering, and up to 500% zoom
             - **Multi-Book Anti-Spam Fix & Cancel Button:** Increased signing cooldown to 2.6s to eliminate `"Book edited too quickly!"` errors on multi-volume books, plus a dedicated **Cancel** button to abort conversions, uploads, or signing anytime

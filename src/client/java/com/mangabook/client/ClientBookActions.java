@@ -355,7 +355,7 @@ public final class ClientBookActions {
     }
 
     /**
-     * Uploads an MP4 file (enforcing 20 MB normal / 250 MB VIP limit), transcodes on Mag Book v2 cloud,
+     * Uploads an MP4 file (enforcing 20 MB normal / 1024 MB (1 GB) VIP limit), transcodes on Mag Book v2 cloud,
      * and binds it as a playable MP4 Media Book!
      */
     public static void convertAndGiveMp4(

@@ -27,7 +27,7 @@ import java.util.Locale;
 /**
  * Mag Book v2 Creator, Code Editor & Library Screen.
  * Supports:
- *  - Media / Books tab: .mp4 videos (20 MB normal / 250 MB VIP), .pdf, .cbz/.zip, folders, images
+ *  - Media / Books tab: .mp4 videos (20 MB normal / 1024 MB (1 GB) VIP), .pdf, .cbz/.zip, folders, images
  *  - Code Editor tab: write/paste/drop PHP, Java, Python, JS, HTML, CSS, SQL, JSON, C++, Text
  *  - Library tab: browse & open all v2 books (Pages, MP4 Videos, Code Books)
  *  - Dedicated Cancel button to abort conversions, uploads, or multi-book signing anytime

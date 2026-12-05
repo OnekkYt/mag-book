@@ -7,7 +7,7 @@ Automatically turns **MP4 videos**, **code files (PHP, Java, Python, etc.)**, **
 ## Features
 - **MP4 Media Books (Video + Synchronized Audio)**:
   - Drag & drop any `.mp4` onto the Minecraft window to play video + audio inside a custom in-game player (`Play/Pause`, `Restart`, `Loop`, `Mute`, clickable seekbar).
-  - **Upload size limits:** **20 MB** for normal players, **250 MB** for VIP players.
+  - **Upload size limits:** **20 MB** for normal players, **1 GB (1024 MB)** for VIP players.
   - Pre-configured VIP list (`lubieloki`, `AdamMickiewicz`, `Onekk_`, `Empik`, `bzimienny`, `Ertiii21`) + server-side management via **`/magbookvip add|remove|list <player>`** (Paper) or **`magbook-vip add|remove|list <player>`** (Cloud VPS).
 - **In-Game Code Editor & Live PHP / HTML / JS Runner**:
   - Built-in multi-line **Code Editor** tab supporting **PHP** (default), **HTML**, **JavaScript**, Java, Python, CSS, SQL, JSON, C++, and Text — type, paste, or drag-and-drop source files directly onto Minecraft.

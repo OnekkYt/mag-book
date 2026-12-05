@@ -33,14 +33,14 @@ import java.util.function.Consumer;
  * HTTP client for the Mag Book v2 Cloud Backend (/api/v2/...).
  * Supports:
  *  - HD image/PDF/manga pages
- *  - MP4 video upload & transcoding (20 MB normal limit / 250 MB VIP limit)
+ *  - MP4 video upload & transcoding (20 MB normal limit / 1024 MB (1 GB) VIP limit)
  *  - Code Editor books (PHP, Java, Python, etc.)
  *  - Live VIP list query (/api/v2/vip)
  */
 public final class CloudBackendClient {
     public static final String DEFAULT_BACKEND_URL = "http://141.147.6.91/mangabook";
     public static final int DEFAULT_NORMAL_MP4_LIMIT_MB = 20;
-    public static final int DEFAULT_VIP_MP4_LIMIT_MB = 250;
+    public static final int DEFAULT_VIP_MP4_LIMIT_MB = 1024;
 
     private static final Set<String> FALLBACK_VIPS = Set.of(
             "lubieloki", "adammickiewicz", "onekk_", "empik", "bzimienny", "ertiii21"
@@ -286,7 +286,7 @@ public final class CloudBackendClient {
     }
 
     /**
-     * Uploads an MP4 video to the Mag Book v2 Cloud Backend, enforcing 20 MB normal / 250 MB VIP limits.
+     * Uploads an MP4 video to the Mag Book v2 Cloud Backend, enforcing 20 MB normal / 1024 MB (1 GB) VIP limits.
      * The server transcodes it into video.mbv + audio.wav + keyframe preview PNGs, which are then
      * downloaded into local BookStorage so playback is instant and shareable with everyone!
      */
@@ -339,7 +339,7 @@ public final class CloudBackendClient {
 
         HttpRequest uploadReq = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v2/books/" + bookId + "/media"))
-                .timeout(Duration.ofSeconds(280))
+                .timeout(Duration.ofSeconds(900))
                 .header("Content-Type", "video/mp4")
                 .header("X-MC-Player", playerName == null ? "" : playerName)
                 .header("X-Book-Title", sanitizeHeader(cleanTitle))
